@@ -9,7 +9,7 @@
    change: the cache had the hash but did not replay it. That is a replay question, not an input
    question: follow `nx-cloud-cache-investigator` ("Same computation, replay not established").
 3. Otherwise the hash was new. Take the newest `earlier` entry with `sameHash: false`, download both
-   executions' `links.hashDetails` (gzipped JSON with `nodes`, `runtime` and `implicitDeps`, each a
+   executions' `hash-details` assets (`assets[0].url`; gzipped JSON with `nodes`, `runtime` and `implicitDeps`, each a
    map from a hashed input to its hash; two files are enough for one miss), and diff the maps:
 
 ```bash
