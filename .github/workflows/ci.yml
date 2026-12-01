@@ -35,19 +35,12 @@ jobs:
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code
 
-      # Validate Claude plugin files
-      - name: Validate Claude plugin
-        run: npx nx-cloud record -- claude plugin validate .claude-plugin/plugin.json
-
+      # The root marketplace keeps nx@nx-claude-plugins working for workspaces set up by older Nx
       - name: Validate Claude marketplace listing
         run: npx nx-cloud record -- claude plugin validate .claude-plugin/marketplace.json
 
       - name: Validate nx-plugins marketplace
         run: npx nx-cloud record -- claude plugin validate plugins
-
-      # Validate Cursor plugin against official schema
-      - name: Validate Cursor plugin
-        run: npx nx validate-cursor-plugin
 
       # Prepend any command with "nx-cloud record --" to record its logs to Nx Cloud
       - run: npx nx-cloud record -- npx nx format:check  --base="remotes/origin/main"
