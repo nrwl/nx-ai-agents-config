@@ -130,17 +130,21 @@ describe('plugins', () => {
 });
 
 // Workspaces set up by older Nx enable `nx@nx-claude-plugins` from the root
-// marketplace, and Cursor installs from the root `.cursor-plugin` marketplace.
-// Both serve the nx plugin from plugins/nx.
+// marketplace, which serves the nx plugin from plugins/nx. Cursor installs from
+// the root `.cursor-plugin` marketplace, which serves both plugins.
 describe('legacy marketplaces', () => {
-  it.each([
-    '.claude-plugin/marketplace.json',
-    '.cursor-plugin/marketplace.json',
-  ])('%s serves plugins/nx as nx', (path) => {
-    const marketplace = readJson(path);
-    expect(marketplace.plugins).toEqual([
+  it('.claude-plugin/marketplace.json serves plugins/nx as nx', () => {
+    expect(readJson('.claude-plugin/marketplace.json').plugins).toEqual([
       expect.objectContaining({ name: 'nx', source: './plugins/nx' }),
     ]);
+  });
+
+  it('.cursor-plugin/marketplace.json serves every plugin', () => {
+    expect(
+      readJson('.cursor-plugin/marketplace.json')
+        .plugins.map((p) => [p.name, p.source])
+        .sort()
+    ).toEqual(pluginNames.map((name) => [name, `./plugins/${name}`]));
   });
 
   it('keeps the nx-claude-plugins name', () => {
