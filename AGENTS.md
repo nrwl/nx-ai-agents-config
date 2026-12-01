@@ -42,4 +42,4 @@ Codex starts plugin MCP servers in the plugin's cache directory, without MCP roo
 
 ## Legacy marketplaces
 
-Workspaces set up by Nx versions before the plugins enable `nx@nx-claude-plugins`, which Claude Code resolves from the root `.claude-plugin/marketplace.json`, and Cursor installs from the root `.cursor-plugin/marketplace.json`. Both list one plugin, `nx`, with the source `./plugins/nx`, so they serve the same plugin as `nx@nx-plugins`. Keep their paths and names; `tests/plugins.test.mjs` checks them.
+Workspaces set up by Nx versions before the plugins enable `nx@nx-claude-plugins`, which Claude Code resolves from the root `.claude-plugin/marketplace.json`, and Cursor installs from the root `.cursor-plugin/marketplace.json`. The Claude Code one lists one plugin, `nx`, with the source `./plugins/nx`, so the old id serves the same plugin as `nx@nx-plugins`. The Cursor one lists both plugins from `plugins/`. Keep their paths and names; `tests/plugins.test.mjs` checks them.
