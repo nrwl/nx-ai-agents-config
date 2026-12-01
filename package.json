@@ -36,6 +36,7 @@
           "{workspaceRoot}/plugins/**/*",
           "{workspaceRoot}/.agents/plugins/**/*",
           "{workspaceRoot}/generated/**/*",
+          "{workspaceRoot}/skills/**/*",
           "{workspaceRoot}/.claude-plugin/**/*",
           "{workspaceRoot}/vitest.config.mjs"
         ]
