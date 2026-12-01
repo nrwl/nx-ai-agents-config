@@ -1,0 +1,6 @@
+{
+  "name": "@nx/agent-plugin-nx-cloud",
+  "private": true,
+  "type": "module",
+  "exports": "./opencode.js"
+}

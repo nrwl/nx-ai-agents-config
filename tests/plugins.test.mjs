@@ -39,7 +39,7 @@ function frontmatter(content) {
       .split('\n')
       .map((line) => /^([a-z-]+):\s*(.*)$/.exec(line))
       .filter(Boolean)
-      .map(([, key, value]) => [key, value.replace(/^"(.*)"$/, '$1')])
+      .map(([, key, value]) => [key, value.replace(/^"(.*)"$/, '$1')]),
   );
 }
 
@@ -55,13 +55,13 @@ describe('plugins', () => {
           path: `plugins/${name}`,
           ref: 'main',
         },
-      ])
+      ]),
     );
 
     const codex = readJson('.agents/plugins/marketplace.json');
     expect(codex.name).toBe(claude.name);
     expect(codex.plugins.map((p) => [p.name, p.source.path]).sort()).toEqual(
-      pluginNames.map((name) => [name, `./plugins/${name}`])
+      pluginNames.map((name) => [name, `./plugins/${name}`]),
     );
   });
 
@@ -72,7 +72,7 @@ describe('plugins', () => {
       const claude = readJson(`${base}/.claude-plugin/plugin.json`);
       const { $schema, ...portable } = readJson(`${base}/plugin.json`);
       expect($schema).toBe(
-        'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json'
+        'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
       );
       expect(portable).toEqual(claude);
       expect(claude.name).toBe(plugin);
@@ -84,7 +84,7 @@ describe('plugins', () => {
       const claude = readJson(`${base}/.mcp.json`).mcpServers;
       const { $schema, mcpServers } = readJson(`${base}/mcp.json`);
       expect($schema).toBe(
-        'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json'
+        'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
       );
       const asClaude = Object.fromEntries(
         Object.entries(mcpServers).map(([name, server]) => [
@@ -92,12 +92,12 @@ describe('plugins', () => {
           server.type === 'streamable-http'
             ? { ...server, type: 'http' }
             : server,
-        ])
+        ]),
       );
       // Claude Code expands `${VAR:-default}`; Codex and Cursor take the
       // URL literally, so mcp.json carries the default on its own.
       const claudeDefaults = JSON.parse(
-        JSON.stringify(claude).replace(/\$\{\w+:-([^}]*)\}/g, '$1')
+        JSON.stringify(claude).replace(/\$\{\w+:-([^}]*)\}/g, '$1'),
       );
       expect(asClaude).toEqual(claudeDefaults);
       expect(JSON.stringify(mcpServers)).not.toContain('${');
@@ -111,7 +111,7 @@ describe('plugins', () => {
         expect(Object.keys(meta).sort()).toEqual(['description', 'name']);
         expect(meta.name).toBe(name);
         expect(meta.description.length).toBeGreaterThan(0);
-      }
+      },
     );
 
     it('has no agent-specific templating or placeholders', () => {
@@ -124,9 +124,73 @@ describe('plugins', () => {
 
   it('keeps the skills of the two plugins apart', () => {
     const names = pluginNames.flatMap((plugin) =>
-      skillsOf(plugin).map((skill) => skill.name)
+      skillsOf(plugin).map((skill) => skill.name),
     );
     expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+// OpenCode loads a plugin from git as an npm package and runs its module, which
+// registers the plugin's skills and MCP servers.
+describe('OpenCode', () => {
+  async function load(plugin) {
+    const { default: entry } = await import(
+      join(pluginsDir, plugin, 'opencode.js')
+    );
+    const skills = [];
+    const servers = {};
+    await entry.setup({
+      skill: { transform: async (fn) => fn({ add: (s) => skills.push(s) }) },
+      mcp: {
+        transform: async (fn) => fn({ set: (k, v) => (servers[k] = v) }),
+      },
+    });
+    return { entry, skills, servers };
+  }
+
+  it('ships the same module in every plugin', () => {
+    const [first, ...rest] = pluginNames.map((plugin) =>
+      readFileSync(join(pluginsDir, plugin, 'opencode.js'), 'utf-8'),
+    );
+    for (const other of rest) expect(other).toBe(first);
+  });
+
+  it.each(pluginNames)('%s exports its module as an npm package', (plugin) => {
+    const pkg = readJson(`plugins/${plugin}/package.json`);
+    expect(pkg).toMatchObject({ type: 'module', exports: './opencode.js' });
+  });
+
+  it.each(pluginNames)(
+    '%s registers its skills and MCP servers',
+    async (plugin) => {
+      const { entry, skills, servers } = await load(plugin);
+      expect(entry.id).toBe(plugin);
+      expect(skills.map((s) => s.name).sort()).toEqual(
+        skillsOf(plugin)
+          .map((s) => s.name)
+          .sort(),
+      );
+      for (const skill of skills) {
+        expect(skill.id).toBe(skill.name);
+        expect(skill.description).toMatch(/\S/);
+        expect(skill.description).not.toMatch(/^['"]/);
+        expect(skill.content).toBe(readFileSync(skill.path, 'utf-8'));
+      }
+      expect(Object.keys(servers)).toEqual(
+        Object.keys(readJson(`plugins/${plugin}/mcp.json`).mcpServers),
+      );
+    },
+  );
+
+  it('runs the nx MCP server locally and nx-cloud remotely', async () => {
+    expect((await load('nx')).servers['nx-mcp']).toEqual({
+      type: 'local',
+      command: ['npx', 'nx-mcp@latest', '--minimal'],
+    });
+    expect((await load('nx-cloud')).servers['nx-cloud']).toEqual({
+      type: 'remote',
+      url: readJson('plugins/nx-cloud/mcp.json').mcpServers['nx-cloud'].url,
+    });
   });
 });
 
@@ -156,7 +220,7 @@ describe('files older Nx versions read', () => {
   // plugin's server of the same name.
   it('declares the nx MCP server for Codex workspaces under the same name', () => {
     const config = parseToml(
-      readFileSync(join(rootDir, 'generated/.codex/config.toml'), 'utf-8')
+      readFileSync(join(rootDir, 'generated/.codex/config.toml'), 'utf-8'),
     );
     const { type, ...server } = readJson('plugins/nx/mcp.json').mcpServers[
       'nx-mcp'
