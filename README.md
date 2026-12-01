@@ -34,7 +34,7 @@ Run this in your Nx workspace:
 nx configure-ai-agents
 ```
 
-It sets up the **nx** plugin (workspace skills and the nx MCP server) for Claude Code and Codex, and the **nx-cloud** plugin (CI monitoring, CI failure review, cache investigation, CI optimization, the Nx Cloud API and the hosted Nx Cloud MCP server) when the workspace is connected to Nx Cloud. It writes the workspace's agent config and installs the plugins for you. For Cursor and OpenCode it copies the skills into the workspace.
+It sets up the **nx** plugin (workspace skills and the nx MCP server) for Claude Code, Codex and OpenCode, and the **nx-cloud** plugin (CI monitoring, CI failure review, cache investigation, CI optimization, the Nx Cloud API and the hosted Nx Cloud MCP server) when the workspace is connected to Nx Cloud. It writes the workspace's agent config and, for Claude Code and Codex, installs the plugins for your user.
 
 `nx-cloud agents` installs the nx-cloud plugin for your user, outside any workspace.
 
@@ -92,7 +92,18 @@ command = "npx"
 args = ["nx", "mcp"]
 ```
 
-**Cursor**: load the plugins from a checkout of this repository with `cursor-agent --plugin-dir <checkout>/plugins/nx --plugin-dir <checkout>/plugins/nx-cloud`.
+**OpenCode** (2.x): enable them in the workspace's `opencode.jsonc`. OpenCode installs them from git for everyone who opens the workspace:
+
+```jsonc
+{
+  "plugins": [
+    "github:nrwl/nx-ai-agents-config#main::path:plugins/nx",
+    "github:nrwl/nx-ai-agents-config#main::path:plugins/nx-cloud"
+  ]
+}
+```
+
+**Cursor**: add this repository as a plugin marketplace, then install the plugins from Cursor's marketplace panel: `cursor-agent plugin marketplace add https://github.com/nrwl/nx-ai-agents-config`. A team admin can import it as a team marketplace instead. To try a checkout, run `cursor-agent --plugin-dir <checkout>/plugins/nx --plugin-dir <checkout>/plugins/nx-cloud`.
 
 **Any agent**: `npx skills add nrwl/nx-ai-agents-config` installs the skills alone.
 
@@ -108,6 +119,7 @@ The nx-cloud plugin connects to `https://cloud.nx.app/nx-cloud/mcp`. To use anot
   url = "https://snapshot.nx.app/nx-cloud/mcp"
   ```
 
+- **OpenCode**: set `NX_CLOUD_MCP_URL` in the environment OpenCode starts in.
 - **Cursor**: change the URL in `plugins/nx-cloud/mcp.json` of the checkout you load the plugin from.
 
 The server signs you in with OAuth for each host, so authenticate again after switching.
