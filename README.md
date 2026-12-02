@@ -47,9 +47,8 @@ It sets up the **nx** plugin (workspace skills and the nx MCP server) for Claude
   "extraKnownMarketplaces": {
     "nx-plugins": {
       "source": {
-        "source": "github",
-        "repo": "nrwl/nx-ai-agents-config",
-        "path": "plugins/.claude-plugin/marketplace.json"
+        "source": "url",
+        "url": "https://raw.githubusercontent.com/nrwl/nx-ai-agents-config/main/plugins/.claude-plugin/marketplace.json"
       }
     }
   },
