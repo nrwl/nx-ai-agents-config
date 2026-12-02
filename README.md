@@ -51,9 +51,8 @@ In Claude Code and Codex, installing `nx-cloud@nx-plugins` alone gives you `nx-c
   "extraKnownMarketplaces": {
     "nx-plugins": {
       "source": {
-        "source": "github",
-        "repo": "nrwl/nx-ai-agents-config",
-        "path": "plugins/.claude-plugin/marketplace.json"
+        "source": "url",
+        "url": "https://raw.githubusercontent.com/nrwl/nx-ai-agents-config/main/plugins/.claude-plugin/marketplace.json"
       }
     }
   },
