@@ -28,7 +28,7 @@ It publishes Nx's plugins for coding agents. There are two kinds of content, and
 Marketplaces, both named `nx-plugins`:
 
 - `.agents/plugins/marketplace.json` (Codex), with relative sources
-- `plugins/.claude-plugin/marketplace.json` (Claude Code). Claude Code only reads the root `.claude-plugin/marketplace.json` of a git repository, which serves the legacy id below. So workspaces declare this one as a `github` source with `path: plugins/.claude-plugin/marketplace.json`, `claude plugin marketplace add` takes its raw URL, and its entries point at `plugins/<name>` on `main` with `git-subdir` sources, which resolve either way.
+- `plugins/.claude-plugin/marketplace.json` (Claude Code). Claude Code only reads the root `.claude-plugin/marketplace.json` of a git repository, which serves the legacy id below. So it is added by its raw URL, both in workspace settings (a `url` source) and with `claude plugin marketplace add`, and its entries point at `plugins/<name>` on `main` with `git-subdir` sources. Don't declare it as a `github` source with `path`: Claude Code then still reads the root marketplace.
 
 `tests/plugins.test.mjs` keeps the manifests, MCP configs and marketplaces in agreement.
 
