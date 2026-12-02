@@ -1,0 +1,6 @@
+{
+  "name": "@nx/agent-plugin-nx",
+  "private": true,
+  "type": "module",
+  "exports": "./opencode.js"
+}

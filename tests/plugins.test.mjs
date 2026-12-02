@@ -130,6 +130,70 @@ describe('plugins', () => {
   });
 });
 
+// OpenCode loads a plugin from git as an npm package and runs its module, which
+// registers the plugin's skills and MCP servers.
+describe('OpenCode', () => {
+  async function load(plugin) {
+    const { default: entry } = await import(
+      join(pluginsDir, plugin, 'opencode.js')
+    );
+    const skills = [];
+    const servers = {};
+    await entry.setup({
+      skill: { transform: async (fn) => fn({ add: (s) => skills.push(s) }) },
+      mcp: {
+        transform: async (fn) => fn({ set: (k, v) => (servers[k] = v) }),
+      },
+    });
+    return { entry, skills, servers };
+  }
+
+  it('ships the same module in every plugin', () => {
+    const [first, ...rest] = pluginNames.map((plugin) =>
+      readFileSync(join(pluginsDir, plugin, 'opencode.js'), 'utf-8')
+    );
+    for (const other of rest) expect(other).toBe(first);
+  });
+
+  it.each(pluginNames)('%s exports its module as an npm package', (plugin) => {
+    const pkg = readJson(`plugins/${plugin}/package.json`);
+    expect(pkg).toMatchObject({ type: 'module', exports: './opencode.js' });
+  });
+
+  it.each(pluginNames)(
+    '%s registers its skills and MCP servers',
+    async (plugin) => {
+      const { entry, skills, servers } = await load(plugin);
+      expect(entry.id).toBe(plugin);
+      expect(skills.map((s) => s.name).sort()).toEqual(
+        skillsOf(plugin)
+          .map((s) => s.name)
+          .sort()
+      );
+      for (const skill of skills) {
+        expect(skill.id).toBe(skill.name);
+        expect(skill.description).toMatch(/\S/);
+        expect(skill.description).not.toMatch(/^['"]/);
+        expect(skill.content).toBe(readFileSync(skill.path, 'utf-8'));
+      }
+      expect(Object.keys(servers)).toEqual(
+        Object.keys(readJson(`plugins/${plugin}/mcp.json`).mcpServers)
+      );
+    }
+  );
+
+  it('runs the nx MCP server locally and nx-cloud remotely', async () => {
+    expect((await load('nx')).servers['nx-mcp']).toEqual({
+      type: 'local',
+      command: ['npx', 'nx-mcp@latest', '--minimal'],
+    });
+    expect((await load('nx-cloud')).servers['nx-cloud']).toEqual({
+      type: 'remote',
+      url: readJson('plugins/nx-cloud/mcp.json').mcpServers['nx-cloud'].url,
+    });
+  });
+});
+
 // Nx 23 and older clone the default branch and copy generated/ into
 // workspaces, and their Claude Code setup installs the root plugin as
 // `nx@nx-claude-plugins`.
