@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parse as parseToml } from 'smol-toml';
 
 const rootDir = join(import.meta.dirname, '..');
 const pluginsDir = join(rootDir, 'plugins');
@@ -130,44 +129,39 @@ describe('plugins', () => {
   });
 });
 
-// Nx 23 and older clone the default branch and copy generated/ into
-// workspaces, and their Claude Code setup installs the root plugin as
-// `nx@nx-claude-plugins`.
-describe('files older Nx versions read', () => {
-  it.each([
-    'generated/.agents/skills',
-    'generated/.opencode',
-    'generated/.github',
-    'generated/.cursor',
-    'generated/.codex/agents',
-    'generated/.codex/config.toml',
-    'generated/.gemini',
-    'skills',
-    'agents',
-    '.mcp.json',
-    '.claude-plugin/plugin.json',
-    '.cursor-plugin/plugin.json',
-  ])('%s exists', (path) => {
-    expect(existsSync(join(rootDir, path))).toBe(true);
+// Workspaces set up by older Nx enable `nx@nx-claude-plugins` from the root
+// marketplace, which serves the nx plugin from plugins/nx. Cursor installs from
+// the root `.cursor-plugin` marketplace, which serves both plugins.
+describe('legacy marketplaces', () => {
+  it('.claude-plugin/marketplace.json serves plugins/nx as nx', () => {
+    expect(readJson('.claude-plugin/marketplace.json').plugins).toEqual([
+      expect.objectContaining({ name: 'nx', source: './plugins/nx' }),
+    ]);
   });
 
-  // Codex starts plugin MCP servers outside the workspace, so workspaces rely
-  // on this entry, which nx writes to .codex/config.toml, overriding the nx
-  // plugin's server of the same name.
-  it('declares the nx MCP server for Codex workspaces under the same name', () => {
-    const config = parseToml(
-      readFileSync(join(rootDir, 'generated/.codex/config.toml'), 'utf-8')
+  it('.cursor-plugin/marketplace.json serves every plugin', () => {
+    expect(
+      readJson('.cursor-plugin/marketplace.json')
+        .plugins.map((p) => [p.name, p.source])
+        .sort()
+    ).toEqual(pluginNames.map((name) => [name, `./plugins/${name}`]));
+  });
+
+  it('keeps the nx-claude-plugins name', () => {
+    expect(readJson('.claude-plugin/marketplace.json').name).toBe(
+      'nx-claude-plugins'
     );
-    const { type, ...server } = readJson('plugins/nx/mcp.json').mcpServers[
-      'nx-mcp'
-    ];
-    expect(type).toBe('stdio');
-    expect(config.mcp_servers['nx-mcp']).toEqual(server);
   });
 
-  it('keeps the nx plugin in the nx-claude-plugins marketplace', () => {
-    const marketplace = readJson('.claude-plugin/marketplace.json');
-    expect(marketplace.name).toBe('nx-claude-plugins');
-    expect(marketplace.plugins.map((p) => p.name)).toContain('nx');
+  it('keeps the root free of a plugin of its own', () => {
+    for (const path of [
+      '.claude-plugin/plugin.json',
+      '.cursor-plugin/plugin.json',
+      'skills',
+      'agents',
+      '.mcp.json',
+    ]) {
+      expect(existsSync(join(rootDir, path))).toBe(false);
+    }
   });
 });
