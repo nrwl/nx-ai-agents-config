@@ -7,6 +7,7 @@ description: Find what makes a workspace's Nx Cloud CI slow, flaky or expensive,
 
 How to find CI improvements in recorded Nx Cloud data. Each reference covers
 one kind of finding: where its data is, how to rank it, and what to suggest.
+To implement changes in the repo, use [nx-cloud-ci-setup](../nx-cloud-ci-setup/SKILL.md).
 
 | Finding                              | Reference                                                |
 | ------------------------------------ | -------------------------------------------------------- |
