@@ -1,21 +1,150 @@
 ---
 name: ci-optimization
-description: Find what makes a workspace's Nx Cloud CI slow, flaky or expensive, from recorded CI data. Use this skill when a user asks for the flakiest or most costly flaky tasks, tasks to atomize or shard, targets with a low cache hit rate or inputs that are too broad, idle or oversized workers, or how CI compute and credits are trending, including as a recurring or scheduled check. Requires the nx-cloud-api skill for API access.
+description: Make a workspace's Nx Cloud CI faster, cheaper and more reliable, from recorded CI data and the repo's configuration. Use when a user asks why CI is slow or expensive, for the flakiest or most costly flaky tasks, tasks to atomize or shard, targets with a low cache hit rate or inputs that are too broad, idle or oversized workers, or how CI compute and credits are trending, including as a recurring or scheduled check. Also use to get a repository into good shape after Nx Cloud onboarding, such as atomizing e2e or unit tests, sharing a dev server across split tests, sizing workers, stop-after and launch templates, or finishing an nx init or Turborepo migration. Requires the nx-cloud-api skill for recorded data.
 ---
 
 # CI optimization
 
-How to find CI improvements in recorded Nx Cloud data. Each reference covers
-one kind of finding: where its data is, how to rank it, and what to suggest.
+What makes Nx Cloud CI fast, how to see where a workspace stands, and what to
+change. The levers below are roughly in order of impact: the first ones decide
+how much work CI does at all, the later ones how quickly and cheaply it gets
+through what's left. A workspace that already uses a lever well needs nothing
+there. Each reference covers one area: how to find problems in recorded data,
+and how to change the configuration.
 
-| Finding                              | Reference                                                |
-| ------------------------------------ | -------------------------------------------------------- |
-| Flaky tasks                          | [references/flaky-tasks.md](references/flaky-tasks.md)   |
-| Tasks to atomize or shard            | [references/sharding.md](references/sharding.md)         |
-| Cache misses and broad inputs        | [references/cache-misses.md](references/cache-misses.md) |
-| Worker utilization, compute, credits | [references/compute.md](references/compute.md)           |
+## What makes Nx Cloud CI fast
 
-## Where the data is
+### Run only what a change affects
+
+`nx affected` runs the tasks of the projects a change touches and the
+projects that depend on them. Everything else never starts. A CI that runs
+`run-many` instead does the whole workspace on every PR. On Nx Cloud CI
+(`.nx/pipelines/ci.yaml`), the pipeline sets the base for `nx affected`. On
+external CI, the workflow has to set it to the last successful commit on the
+main branch (`nrwl/nx-set-shas` on GitHub Actions, or `NX_BASE` and
+`NX_HEAD`); a base that's always far behind also runs nearly everything. A graph with too many edges, such as every
+project depending on one shared barrel library, has the same effect.
+[Affected](https://nx.dev/docs/features/ci-features/affected)
+
+### Get cache hits
+
+A task's inputs are everything that can change its result: the files it
+reads, the environment variables and runtime values it depends on, and the
+outputs of the tasks it depends on. Nx hashes them, and when Nx Cloud's
+remote cache already holds a result for that hash, from any machine, Nx
+restores the terminal output and the declared outputs instead of running
+the task. Hit rate depends on how closely the hashed inputs match what the
+task really uses. Inputs that are too broad (a whole project for a build
+that never reads its tests, a workspace-wide glob) make unrelated edits
+miss; a volatile input (a timestamp, a generated file) makes every run
+miss; inputs that are too narrow give stale hits. Undeclared outputs make
+a hit useless to the tasks that need the files.
+
+Ultracache takes most of that work off the configuration. On Nx Cloud
+Workers with Nx 24 or later, it records the files each task actually reads,
+across project boundaries, and later CI runs hash the task from that
+recording instead of its declared inputs. A change to a file the task never
+read is then a hit. Declared inputs still apply before a task has a
+recording, outside Workers, and for environment and runtime inputs, and
+declared outputs still decide what's cached. Check whether a workspace has
+Ultracache on (its Nx version, whether tasks run on Workers, the workspace
+setting) before spending effort on file inputs.
+[Remote cache and Ultracache](https://nx.dev/docs/features/ci-features/remote-cache),
+[How caching works](https://nx.dev/docs/concepts/how-caching-works),
+[Inputs](https://nx.dev/docs/reference/inputs).
+Details: [cache-misses.md](references/cache-misses.md).
+
+### Distribute tasks across workers
+
+Nx Cloud spreads the task graph over a pool of workers, placing tasks by
+their recorded durations and dependencies. With enough workers, a
+pipeline's wall time approaches its critical path: the longest chain of
+tasks that have to run one after another. Distribution only helps when
+there's independent work to spread.
+[Distribute task execution](https://nx.dev/docs/features/ci-features/distribute-task-execution)
+
+### Split long tasks
+
+One 20-minute e2e or test task is the critical path however many workers
+there are, and a single flaky spec reruns all of it. The Atomizer splits
+a target into one task per file (`e2e-ci--<file>` under an `e2e-ci`
+aggregate) for Cypress, Playwright, Jest and Vitest, configured with the
+plugin's `ciTargetName`. Each file then distributes, caches and retries on
+its own. Sharding with the runner's own `--shard` is the fallback where
+the Atomizer can't split, or where per-file startup would dominate.
+[Atomizer](https://nx.dev/docs/features/ci-features/split-e2e-tasks).
+Details: [atomization.md](references/atomization.md).
+
+### Share one server across split tests
+
+Split e2e tests get slower than the unsplit suite when every file starts
+its own copy of the app. A `continuous` serve target, declared as a
+dependency of the split tasks, starts once per worker and stays up while
+they run. A common trap: older Nx-generated Playwright configs set
+`webServer.reuseExistingServer: !process.env.CI`, which is false in CI, so
+Nx doesn't infer the server task and each file starts its own server.
+[Playwright web server readiness](https://nx.dev/docs/kb/playwright-web-server-readiness),
+[Project configuration](https://nx.dev/docs/reference/project-configuration).
+Details: [atomization.md](references/atomization.md).
+
+### Narrow the hash of split tasks
+
+Splitting changes scheduling, not hashing: by default each split file
+still hashes the whole app and its server, so any change reruns all of
+them. `// @nx-depends-on: <projects>` in a test file (Nx 24+) scopes its
+hash to the projects it exercises, and `inputs: false` on a continuous
+dependency keeps the server running without hashing its inputs. Both
+trade invalidation for hits, so they need care.
+[Skip unaffected split e2e tests](https://nx.dev/docs/kb/skip-unaffected-e2e-tests),
+[Inputs of continuous dependencies](https://nx.dev/docs/reference/inputs#inputs-of-continuous-dependencies).
+Details: [cache-misses.md](references/cache-misses.md#narrow-a-split-tasks-hash).
+
+### Size workers to the work
+
+A fixed fleet is too big for a small PR that's mostly cache hits and too
+small for a change that touches everything. Worker templates with
+`small`, `medium` and `large` pools let Nx Cloud size by the work left
+after cache hits. `stop-after` releases workers once the distributed
+commands are done; set too narrowly, it cuts off a later command. Launch
+templates decide what each worker installs before its first task, which
+is paid on every worker in every pipeline.
+[Nx Cloud CI configuration](https://nx.dev/docs/reference/nx-cloud/ci-config),
+[Launch templates](https://nx.dev/docs/kb/launch-templates).
+Details: [workers.md](references/workers.md).
+
+### Fix the costliest flaky tasks
+
+Nx Cloud detects tasks that fail and pass on the same inputs and retries
+them, so each flake costs the task's duration again, and blocks the
+pipeline when the retry also fails. Rank them by time lost, not by rate.
+[Flaky tasks](https://nx.dev/docs/features/ci-features/flaky-tasks).
+Details: [flaky-tasks.md](references/flaky-tasks.md).
+
+### Keep the task graph honest after a migration
+
+After `nx init` or a move from Turborepo, the levers above only work on a
+graph that describes the real tasks. Missing TypeScript inference, a
+workaround target, a lost dependency order or a missing output makes CI
+skip work or cache the wrong thing. Fix it with the supported plugins and
+configuration rather than a workaround.
+[Migrating from Turborepo](https://nx.dev/docs/kb/from-turborepo),
+[Nx with TypeScript](https://nx.dev/docs/technologies/typescript/introduction).
+Details: [migration-hygiene.md](references/migration-hygiene.md).
+
+## See where a workspace stands
+
+Two sources, and say which statements come from which:
+
+- **Recorded data** shows what CI actually ran, what it reused and where it
+  spent time: pipelines, tasks, cache hits, flakes, worker utilization and
+  credits.
+- **The checkout** shows why: `nx show project <name> --json` gives resolved
+  targets, inputs, outputs and dependencies, including inferred ones such as
+  `e2e-ci--*` that aren't in any file. It needs installed dependencies and
+  computes the project graph, which in a Gradle or Maven workspace starts the
+  build tool. Without it, read `nx.json` (`targetDefaults`, `namedInputs`,
+  `plugins`), `project.json` and `package.json`. Also read the CI file the
+  branch uses, through to its Nx invocations and worker setup.
 
 Use the Nx Cloud CLI where it has a command, and `npx nx-cloud api` (the
 `nx-cloud-api` skill: authentication, pagination, errors, counting rules) for
@@ -43,16 +172,11 @@ the API, and the project filter is `project` on `flaky-tasks` but
 `projectName` on `task-stats`. Check each with `--describe` or `--help`.
 
 The API has no record of a task's resolved inputs, its configuration or the
-reason for a miss. For those, read the workspace in a checkout of the analyzed
-branch: `nx show project <name> --json` gives resolved targets and inputs,
-including inferred ones, but needs installed dependencies and computes the
-project graph, which in a Gradle or Maven workspace starts the build tool.
-Without it, read `nx.json` (`targetDefaults`, `namedInputs`, `plugins`),
-`project.json` and `package.json`; inferred targets such as `e2e-ci--*` are not
-in those files. Say which statements come from recorded data and which from the
-checkout.
+reason for a miss; those come from the checkout. A new workspace with little
+history has thin data: record what a green run shows, and treat the
+configuration as evidence for hypotheses still to be measured.
 
-## Things that skew every finding
+### Things that skew every finding
 
 - **Aggregate rows before ranking.** `task-stats` and `flaky-tasks` have one
   row per task per UTC day. Sum the days, weighting rates by their counts.
@@ -78,8 +202,37 @@ checkout.
   or dev server with a ready signal) run as long as their consumers and
   always miss.
 
+## Changing the repository
+
+A finding is a hypothesis until a change is measured in CI. When the user
+wants changes, not only findings, pick the ones that address the observed
+bottleneck, and keep task coverage and correct invalidation even where that
+leaves some performance on the table.
+
+Balance doing everything at once against a smaller set of changes that can
+be reviewed and merged quickly, especially right after onboarding. A PR
+that fixes the biggest bottlenecks and lands this week is worth more than
+one that fixes everything and sits in review. Where to draw the line
+depends on the repo and is a judgement call, not a rule. As a starting
+point, changes like atomizing a long suite, sharing its server, `stop-after`
+and worker sizes, or an obviously broad input whose remaining invalidation
+can be checked often fit one PR. Changes that touch many files or need
+their own review often work better as follow-ups: debarreling public
+exports, `@nx-depends-on` across many test files, reorganizing TypeScript
+project references, sharding.
+
+Verify through the normal Nx commands first: for cache changes, a cold run,
+a replay, a miss on a relevant edit and a hit on an unrelated one. Then run
+the real pipeline on the change; [monitor-ci](../monitor-ci/SKILL.md) watches
+it. Check that the expected tasks ran, split tests covered the same files,
+servers started once per worker, and workers stopped after the distributed
+work. Report the baseline and new pipelines, cache hits over comparable
+cacheable tasks (with the counts), and wall time over the same pipeline
+boundary, noting warm or cold cache, task-count changes from atomization and
+retries. An empty affected run or a fully warm one doesn't exercise the change.
+
 ## Following up
 
 `nx-cloud-cache-investigator` explains one cache miss in depth, and
-`nx-cloud-ci-failure-review` one failed pipeline. A finding is a hypothesis
-until a change is measured in CI; link the recorded data that supports it.
+`nx-cloud-ci-failure-review` one failed pipeline. Link the recorded data that
+supports each finding.
