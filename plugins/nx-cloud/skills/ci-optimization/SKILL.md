@@ -17,26 +17,41 @@ and how to change the configuration.
 ### Run only what a change affects
 
 `nx affected` runs the tasks of the projects a change touches and the
-projects that depend on them. Everything else never starts. It needs a
-correct base: in CI that is the last successful commit on the main branch
-(`nrwl/nx-set-shas` on GitHub Actions, or `NX_BASE` and `NX_HEAD`). A CI that
-runs `run-many`, or `affected` against a base that's always far behind, does
-the whole workspace on every PR. A graph with too many edges, such as every
+projects that depend on them. Everything else never starts. A CI that runs
+`run-many` instead does the whole workspace on every PR. On Nx Cloud CI
+(`.nx/pipelines/ci.yaml`), the pipeline sets the base for `nx affected`. On
+external CI, the workflow has to set it to the last successful commit on the
+main branch (`nrwl/nx-set-shas` on GitHub Actions, or `NX_BASE` and
+`NX_HEAD`); a base that's always far behind also runs nearly everything. A graph with too many edges, such as every
 project depending on one shared barrel library, has the same effect.
 [Affected](https://nx.dev/docs/features/ci-features/affected)
 
 ### Get cache hits
 
-Nx Cloud's remote cache replays a task whose inputs haven't changed, on any
-machine, in seconds. Hit rate is decided by the inputs: a target that hashes
-the `default` named input (`{projectRoot}/**/*`) reruns on test, docs and
-config edits it doesn't read; `^default` instead of `^production` does the
-same for dependencies; a workspace-wide glob, a volatile environment
-variable or a generated file make every run a miss. Undeclared outputs
-make a hit useless to the tasks that need the files.
+A task's inputs are everything that can change its result: the files it
+reads, the environment variables and runtime values it depends on, and the
+outputs of the tasks it depends on. Nx hashes them, and when Nx Cloud's
+remote cache already holds a result for that hash, from any machine, Nx
+restores the terminal output and the declared outputs instead of running
+the task. Hit rate depends on how closely the hashed inputs match what the
+task really uses. Inputs that are too broad (a whole project for a build
+that never reads its tests, a workspace-wide glob) make unrelated edits
+miss; a volatile input (a timestamp, a generated file) makes every run
+miss; inputs that are too narrow give stale hits. Undeclared outputs make
+a hit useless to the tasks that need the files.
+
+Ultracache takes most of that work off the configuration. On Nx Cloud
+Workers with Nx 24 or later, it records the files each task actually reads,
+across project boundaries, and later CI runs hash the task from that
+recording instead of its declared inputs. A change to a file the task never
+read is then a hit. Declared inputs still apply before a task has a
+recording, outside Workers, and for environment and runtime inputs, and
+declared outputs still decide what's cached. Check whether a workspace has
+Ultracache on (its Nx version, whether tasks run on Workers, the workspace
+setting) before spending effort on file inputs.
+[Remote cache and Ultracache](https://nx.dev/docs/features/ci-features/remote-cache),
 [How caching works](https://nx.dev/docs/concepts/how-caching-works),
-[Inputs](https://nx.dev/docs/reference/inputs),
-[Remote cache](https://nx.dev/docs/features/ci-features/remote-cache).
+[Inputs](https://nx.dev/docs/reference/inputs).
 Details: [cache-misses.md](references/cache-misses.md).
 
 ### Distribute tasks across workers
@@ -194,11 +209,17 @@ wants changes, not only findings, pick the ones that address the observed
 bottleneck, and keep task coverage and correct invalidation even where that
 leaves some performance on the table.
 
-Some changes fit one PR: atomizing a long suite, sharing its server,
-`stop-after` and worker sizes, or an obviously broad input whose remaining
-invalidation can be checked. Others deserve their own review and are better
-proposed as follow-ups: debarreling public exports, `@nx-depends-on` across
-many test files, reorganizing TypeScript project references, sharding.
+Balance doing everything at once against a smaller set of changes that can
+be reviewed and merged quickly, especially right after onboarding. A PR
+that fixes the biggest bottlenecks and lands this week is worth more than
+one that fixes everything and sits in review. Where to draw the line
+depends on the repo and is a judgement call, not a rule. As a starting
+point, changes like atomizing a long suite, sharing its server, `stop-after`
+and worker sizes, or an obviously broad input whose remaining invalidation
+can be checked often fit one PR. Changes that touch many files or need
+their own review often work better as follow-ups: debarreling public
+exports, `@nx-depends-on` across many test files, reorganizing TypeScript
+project references, sharding.
 
 Verify through the normal Nx commands first: for cache changes, a cold run,
 a replay, a miss on a relevant edit and a hit on an unrelated one. Then run

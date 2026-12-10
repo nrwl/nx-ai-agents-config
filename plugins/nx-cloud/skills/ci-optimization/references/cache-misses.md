@@ -48,6 +48,14 @@ The Data API does not expose which files went into a hash, so an inputs finding
 comes from the checkout. Say so, and propose the narrower inputs as a change to
 verify, not as proof.
 
+With Ultracache on (Nx 24 or later, tasks on Nx Cloud Workers), CI hashes a
+recorded task from the files it actually read, so broad declared file inputs
+stop causing misses once the task has a recording. A task's **Report** tab in
+Nx Cloud shows the files it read. File-input findings then matter mainly for
+runs outside Workers and tasks without a recording; environment, runtime and
+volatile inputs matter either way.
+[Ultracache](https://nx.dev/docs/features/ci-features/remote-cache#ultracache)
+
 ## Suggest
 
 Name the target, its hit rate and miss hours, the cause and how sure you are,
