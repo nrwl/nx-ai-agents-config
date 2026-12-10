@@ -1,4 +1,49 @@
-# Atomization and continuous tasks
+# Atomize or shard long tasks, and share their servers
+
+A long task that runs in most pipelines holds up a worker, and often the
+critical path, however many workers there are. Splitting it lets Nx Cloud
+spread the pieces across workers, cache each one on its own and retry only
+the file that failed. [Atomizer](https://nx.dev/docs/features/ci-features/split-e2e-tasks)
+
+## Find candidates
+
+From `task-stats` with `isCI=true` and `percentiles=50` and `95`, summed over
+the window per project and target:
+
+- long: a high p50 and p95 `cacheMissMs`;
+- often run: a high `totalCount` with a high `cacheStatusRatio.cacheMiss`, so
+  the long run is paid often;
+- not split yet: no sibling targets such as `e2e-ci--<file>` or
+  `test-ci-group-<n>` exist.
+
+Rank by miss time: misses (`totalCount` × `cacheMiss`) × p50. A p95 far above
+p50 means the duration depends on the change (affected files, a cold service)
+more than on the target's size; splitting helps less there. Percentiles are
+per day; compare days rather than averaging them.
+
+A target that is already sharded can still be a finding: when its shards'
+durations differ widely, the slowest one sets the pace, and balancing them by
+duration helps more than adding shards.
+
+To check a candidate is on the critical path, compare its duration with the
+pipeline's (`npx nx-cloud pipeline get <id>`).
+
+## Atomizer or sharding
+
+Read the target in a checkout (`nx show project <name> --json`): its executor or
+command, and the plugin that infers it.
+
+- **Atomizer** splits a test or e2e target into one task per file. The inferred
+  targets of `@nx/jest`, `@nx/vitest`, `@nx/vite`, `@nx/playwright` and
+  `@nx/cypress` get it from the plugin's `ciTargetName` option in `nx.json`;
+  CI then runs the `ciTargetName` target instead.
+- **Sharding** splits the target into a fixed number of targets, each running
+  one share of the tests with the runner's own option (`--shard=i/n` in Jest,
+  Vitest and Playwright). It suits runners or projects Atomizer can't split,
+  and very many small test files, where per-file startup would dominate.
+
+Measure the effect afterwards: the split targets' summed miss time, the
+slowest piece, and the pipeline duration, against a window before the change.
 
 ## Recognize what the runner actually infers
 
@@ -78,72 +123,5 @@ one server startup on each of several workers. Use task and worker logs
 to distinguish that from a startup per spec.
 [Nx project configuration](https://nx.dev/docs/reference/project-configuration)
 
-## Narrow a split task's hash safely
-
-Look at the resolved child target and graph before touching a parent's
-`dependsOn`. The aggregate can depend on all its children. The children
-can separately depend on the app server, a build or a setup task.
-A generic target default can also add work at either level. Remove a
-redundant edge only after proving the child can run independently from a
-clean checkout, including retries. Leaving a required edge solely on
-the aggregate can break direct execution of the child.
-
-For Nx 24 and later, the documented per-file directives offer narrower
-hashes on supported plugins:
-
-- `// @nx-depends-on: checkout, payments` scopes the relevant project
-  inputs to the listed Nx projects and their dependencies. Use this for
-  well-bounded tests with known dependencies in Playwright, Cypress e2e,
-  Jest, or Vitest (Nx 24.1+). Include any app shell, backend or shared projects the test
-  exercises. For Nx-managed servers it also excludes server inputs.
-- `// @nx-ignore-server-inputs` omits server inputs for Playwright and
-  Cypress e2e with an Nx-managed server. Use it with Ultracache only
-  when the test runner's recorded reads and any explicit inputs cover
-  the app code and resources actually exercised. A browser visit by
-  itself doesn't make app code visible to the test process. Bare
-  imports of feature modules can bring that code into the recording.
-  Where coverage is uncertain, keep broader inputs. These directives
-  leave the server scheduling dependency in place.
-
-Vitest supports `@nx-depends-on` from Nx 24.1 and does not support
-`@nx-ignore-server-inputs`. Check the installed plugin version before
-using directives or assuming it can skip parent prerequisites. Keep a
-cross-app smoke test broad when it relies on the whole application.
-[Skip unaffected split e2e tests](https://nx.dev/docs/kb/skip-unaffected-e2e-tests)
-
-For a continuous dependency, `inputs: false` keeps the scheduling edge
-while excluding the server's declared inputs from the hash. Use it only
-when the test's remaining inputs cover the behavior it exercises. For
-example, a split target that depends on a continuous `shop:serve` can
-use this `dependsOn` entry. [Inputs of continuous dependencies](https://nx.dev/docs/reference/inputs#inputs-of-continuous-dependencies)
-
-```json
-{ "target": "serve", "projects": "shop", "inputs": false }
-```
-
-Use `nx show target inputs <project>:<split-target> --check <relevant-file> <unrelated-file>`
-where supported, and inspect Ultracache's recorded inputs in Nx Cloud after
-a real CI run. Declared inputs apply before a recording exists. Keep
-any relevant environment variables, runtime inputs, and dependencies
-that would otherwise be lost when server inputs are omitted. Inspect
-overrides for inadvertently replaced inferred inputs. Where the
-installed version supports the `"..."` spread token, use it when the
-intent is to extend the inferred array. Confirm both a cache hit on an
-unrelated edit and a miss on a relevant edit.
-[Nx inputs reference](https://nx.dev/docs/reference/inputs)
-
-## Size the worker pool for remaining work
-
-In `.nx/pipelines/ci.yaml`, select the worker template with `workers: pr`
-on the job. Set all three sizes and include the targets that account for
-the job's distributed commands in `stop-after`. See [workers](workers.md)
-for how Nx Cloud picks a size and when workers stop.
-
-```yaml
-worker-templates:
-  pr:
-    small: 2 linux-medium-js
-    medium: 4 linux-medium-js
-    large: 8 linux-medium-js
-    stop-after: [test-ci, e2e-ci]
-```
+Once the split works, narrow each child's hash so unrelated changes don't
+rerun it: see [cache-misses.md](cache-misses.md#narrow-a-split-tasks-hash).

@@ -1,4 +1,67 @@
-# Size and configure Nx Cloud workers
+# Workers: utilization, compute, sizing and setup
+
+How many workers a pipeline gets, how big they are, what they install and when
+they stop decide both wall time and credits. The first half reads what the
+workers did in recorded data; the second half changes the configuration.
+[Distribute task execution](https://nx.dev/docs/features/ci-features/distribute-task-execution),
+[Nx Cloud CI configuration](https://nx.dev/docs/reference/nx-cloud/ci-config)
+
+Covers Nx Cloud Workers (Nx managed or bring your own compute). Manual
+distribution on the customer's own machines has no worker records.
+
+## Workspace totals
+
+`cipe-stats` summarizes the CIPEs (pipelines) created in a window of up to 92
+days: `vmMinutes`, `credits`, `cpuUtilization` and `memoryUtilization`, each
+with an average, percentiles and its own `cipeCount`. Filter by `branch` and
+`statuses`, and use `runner=WORKERS` to leave out manual distribution. The
+utilizations are sampled use over the capacity of each worker's resource class
+(0.5 is half), not the task-time view in the app's timeline; they need Nx 22.1
+or later. It costs one more request per 5,000 CIPEs in the window.
+
+Each CIPE has the same numbers on its `compute` field: `credits` (`total`,
+`byResourceClass`, and `complete`), `vmMinutes` (`vmMinutesComplete`),
+`workerCount` and the utilizations. They are filled in about 20 minutes after
+the CIPE completes. `compute` is null for a CIPE that used no workers, such
+as one whose tasks all came from the cache.
+
+For the organization's bill, `npx nx-cloud org usage --daily` shows the month's
+usage as the Usage page does (organization admins only). It is per
+organization and month, and includes compute outside CIPEs, so it won't match
+the sum of `cipe-stats` credits for the same days.
+
+## Trend
+
+Compare two windows of the same length, measured the same way: credits and VM
+minutes per CIPE (average and p50/p95), and the CIPE count. Total credits can
+rise only because more pipelines ran. Split the default branch from PRs, and
+tie a step change to its date and a change in `.nx/workflows` or CI config.
+
+## One pipeline's workers
+
+The run groups with workers are the ones with a `workerCount` above zero
+(`views/v0/pipeline-status/{cipeId}` lists a CIPE's run groups); follow their
+`links.workers`. Each worker has its `launchTemplate`, `cpuCores`,
+`onlineAt`/`offlineAt`, `avgCpu`/`maxCpu` (percent, 100 per full core) and
+`avgMemory`/`maxMemory` (bytes, against `totalMemory`). With the tasks of the
+pipeline, which carry `workerName`, `startedAt` and `completedAt`, work out per
+worker:
+
+- **startup:** from the run group's creation to `onlineAt`, and to its first
+  task;
+- **busy:** the union of its tasks' intervals, over its online time. Leave
+  out `continuous` tasks (dev servers for e2e), which run for as long as their
+  consumers;
+- **idle tail:** from its last task to `offlineAt`.
+
+Low busy time on many workers points at a fleet larger than the work, or a
+long task that everything else waits for (see [atomization.md](atomization.md)). Low `avgCpu` with
+high busy time suggests a smaller resource class or more parallelism per
+worker; `maxMemory` near the limit suggests the opposite. Compare runs that did
+the same amount of work (similar summed cache-miss time), not just the same
+branch.
+
+## Size the pool
 
 Size the pool based on queued independent tasks, utilization, startup
 time, and task duration from comparable pipelines. Fewer workers help
@@ -7,7 +70,7 @@ changes have a ready queue that outlasts startup. Use a larger machine
 when representative tasks hit memory or CPU limits. When one slow
 task dominates, try improving that task first.
 
-## Match the active CI configuration
+### Match the active CI configuration
 
 | Active setup                                    | Sizing                                                                                                                                                                                                                                   | Worker lifecycle                                                                                                                                                 |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -42,6 +105,19 @@ early enough to overlap boot and dependency installation in the main
 job. [Worker distribution](https://nx.dev/docs/features/ci-features/distribute-task-execution),
 [Nx Cloud CLI](https://nx.dev/docs/reference/nx-cloud-cli),
 [CI config migration](https://nx.dev/docs/kb/migrate-from-ci-config)
+
+In `.nx/pipelines/ci.yaml`, select the worker template with `workers: pr`
+on the job, set all three sizes, and include the targets that account for the
+job's distributed commands in `stop-after`:
+
+```yaml
+worker-templates:
+  pr:
+    small: 2 linux-medium-js
+    medium: 4 linux-medium-js
+    large: 8 linux-medium-js
+    stop-after: [test-ci, e2e-ci]
+```
 
 ## Stop after the actual distributed work
 
