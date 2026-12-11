@@ -1,49 +1,36 @@
-# Atomize or shard long tasks, and share their servers
+# Run atomized suites in CI
 
-A long task that runs in most pipelines holds up a worker, and often the
-critical path, however many workers there are. Splitting it lets Nx Cloud
-spread the pieces across workers, cache each one on its own and retry only
-the file that failed. [Atomizer](https://nx.dev/docs/features/ci-features/split-e2e-tasks)
+## Check every suite
 
-## Find candidates
+Start with the unit and e2e commands that CI runs, including scripts,
+matrices and custom targets. Confirm the workspace is connected to Nx
+Cloud. For each project use `nx show project <name> --json` to identify
+the current target, plugin, split aggregate and children. A plugin entry
+alone doesn't show that CI runs the split suite.
 
-From `task-stats` with `isCI=true` and `percentiles=50` and `95`, summed over
-the window per project and target:
+1. Configure the installed runner's plugin to infer missing children.
+   Preserve existing options. If no plugin is registered, use the matching
+   version's setup and check for conflicts with manual targets.
+2. Compare the children reachable from the aggregate with the runner's
+   test discovery. Inspect the graph with a command such as
+   `nx run shop:test-ci --graph=stdout`. Check fixtures, setup projects, browser selection,
+   retries, coverage thresholds and report merging. Each file needs
+   distinct outputs so parallel tasks and cache restores can coexist.
+3. Run the aggregate in the same CI step with equivalent test selection.
+   For example, change `nx affected -t test` to `nx affected -t test-ci`
+   when every selected project has the replacement. In a mixed workspace
+   keep the original invocation for unsplit projects only. Check the
+   task graph for duplicate suites or dropped projects and update any
+   target-based worker rules and shutdown conditions.
+   If splitting bypasses a wrapper script, preserve its setup on the
+   machine that runs the tests. Check where browser binaries and system
+   dependencies are installed and whether they reach each worker.
+4. Verify per-file caching with
+   [@nx-depends-on](cache-misses.md#narrow-a-split-tasks-hash).
 
-- long: a high p50 and p95 `cacheMissMs`;
-- often run: a high `totalCount` with a high `cacheStatusRatio.cacheMiss`, so
-  the long run is paid often;
-- not split yet: no sibling targets such as `e2e-ci--<file>` or
-  `test-ci-group-<n>` exist.
-
-Rank by miss time: misses (`totalCount` × `cacheMiss`) × p50. A p95 far above
-p50 means the duration depends on the change (affected files, a cold service)
-more than on the target's size; splitting helps less there. Percentiles are
-per day; compare days rather than averaging them.
-
-A target that is already sharded can still be a finding: when its shards'
-durations differ widely, the slowest one sets the pace, and balancing them by
-duration helps more than adding shards.
-
-To check a candidate is on the critical path, compare its duration with the
-pipeline's (`npx nx-cloud pipeline get <id>`).
-
-## Atomizer or sharding
-
-Read the target in a checkout (`nx show project <name> --json`): its executor or
-command, and the plugin that infers it.
-
-- **Atomizer** splits a test or e2e target into one task per file. The inferred
-  targets of `@nx/jest`, `@nx/vitest`, `@nx/vite`, `@nx/playwright` and
-  `@nx/cypress` get it from the plugin's `ciTargetName` option in `nx.json`;
-  CI then runs the `ciTargetName` target instead.
-- **Sharding** splits the target into a fixed number of targets, each running
-  one share of the tests with the runner's own option (`--shard=i/n` in Jest,
-  Vitest and Playwright). It suits runners or projects Atomizer can't split,
-  and very many small test files, where per-file startup would dominate.
-
-Measure the effect afterwards: the split targets' summed miss time, the
-slowest piece, and the pipeline duration, against a window before the change.
+If the runner lacks atomization, explain the gap and consider a fixed
+number of shards with the runner's own `--shard=i/n` option where supported.
+For an existing split, check coverage and cache behavior before changing it.
 
 ## Recognize what the runner actually infers
 
@@ -53,20 +40,33 @@ slowest piece, and the pipeline duration, against a window before the change.
 | Cypress    | `@nx/cypress/plugin` reads Cypress config. For e2e splitting with `nxE2EPreset`, check `ciWebServerCommand` and the spec patterns. The default CI target name is `e2e-ci`.          |
 | Jest       | `@nx/jest/plugin` needs a configured `ciTargetName` on versions supporting atomization.                                                                                             |
 | Vitest     | `@nx/vitest` needs a configured `ciTargetName` on versions supporting atomization. Check the installed plugin's discovery options against the suite's include and exclude patterns. |
+| Gradle     | For current `@nx/gradle`, check `ciTestTargetName` and the inferred CI tasks for the existing test and build commands.                                                              |
 
-An aggregate target groups child tasks and may also combine their reports.
-Verify the aggregate includes the expected files and preserves setup, fixture,
-browser project, and reporting behavior. A cache entry for a child is useful
-even when the suite remains selected by `nx affected`. If inference produces no
-children, debug the plugin registration and discovery before editing CI or
-hand-writing per-file commands. [Nx Atomizer](https://nx.dev/docs/kb/split-e2e-tasks)
-
-In `nx.json`, set `ciTargetName` on the existing plugin entry. The same
-option works with `@nx/jest/plugin` and `@nx/vitest` on supported versions.
+For example, set `ciTargetName` on the existing Jest plugin in `nx.json`.
+Vitest uses the same option on `@nx/vitest`.
 
 ```json
 { "plugin": "@nx/jest/plugin", "options": { "ciTargetName": "test-ci" } }
 ```
+
+If no children appear, check plugin scope and discovery patterns against
+the runner's file list. Fix inference before switching CI.
+[Nx Atomizer](https://nx.dev/docs/kb/split-e2e-tasks)
+
+## Use history to prioritize and verify
+
+If CI executions exist, use `task-stats` with `isCI=true` and
+`percentiles=50` and `95` to find the suites with the most miss time.
+Sum each day's miss count times its mean miss duration. Compare daily
+p50 and p95 to see how much durations vary. For sharded suites check
+whether a slow shard delays the whole group.
+
+Trace the tasks that determine when the pipeline finishes. Follow
+`links.dependencies` for distributed tasks and compare start and end
+times with concurrent work. A long task can finish while another chain
+still runs. Where edges are unavailable, use the matching checkout's task
+graph and label the critical path an estimate. Compare the slowest piece,
+summed miss time, per-file startup cost and pipeline wall time after splitting.
 
 ## Share a server and preserve readiness
 
@@ -122,6 +122,3 @@ its machine. Worker-local server reuse can coexist with
 one server startup on each of several workers. Use task and worker logs
 to distinguish that from a startup per spec.
 [Nx project configuration](https://nx.dev/docs/reference/project-configuration)
-
-Once the split works, narrow each child's hash so unrelated changes don't
-rerun it: see [cache-misses.md](cache-misses.md#narrow-a-split-tasks-hash).

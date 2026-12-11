@@ -44,16 +44,24 @@ Read a few of its missed tasks with their `hash` from `batch/v0/run-tasks`
   every project depends on (a root `tsconfig`, a lockfile, a large barrel
   package).
 
-The Data API does not expose which files went into a hash, so an inputs finding
-comes from the checkout. Say so, and propose the narrower inputs as a change to
-verify, not as proof.
+Compare the declared inputs in the checkout with the inputs the CI run
+used. For Nx 24+, check the pipeline's Ultracache state using the
+[Public API](https://nx.dev/docs/reference/nx-cloud/public-api).
+Discover `cipes/{cipeId}/ultracache` with `nx-cloud api --describe` and
+filter by `taskId` where supported. Match the task to an actual execution.
+A pipeline can have a learned config for a task it never ran.
 
-With Ultracache on (Nx 24 or later, tasks on Nx Cloud Workers), CI hashes a
-recorded task from the files it actually read, so broad declared file inputs
-stop causing misses once the task has a recording. A task's **Report** tab in
-Nx Cloud shows the files it read. File-input findings then matter mainly for
-runs outside Workers and tasks without a recording; environment, runtime and
-volatile inputs matter either way.
+- With `PINNED`, inspect that task's learned inputs, using the merged
+  config when several sources contributed. Follow the returned asset
+  links. Compare the paths and globs with the files that changed.
+- `DISABLED` means the pipeline used declared inputs. `NOT_PINNED` means
+  the pipeline hasn't read configs. An unavailable endpoint leaves the
+  state unknown. Check the task's Report tab for recorded file reads.
+
+Workers learn file inputs. Subsequent CI runs can use those recordings
+on other machines too. Broad declared file inputs matter most locally and
+before the first recording. Check environment and runtime inputs in
+either case. Verify a suspected cause before narrowing inputs.
 [Ultracache](https://nx.dev/docs/features/ci-features/remote-cache#ultracache)
 
 ## Suggest
@@ -64,54 +72,57 @@ declared output, or dropping a volatile input.
 
 ## Narrow a split task's hash
 
-Look at the resolved child target and graph before touching a parent's
-`dependsOn`. The aggregate can depend on all its children. The children
-can separately depend on the app server, a build or a setup task.
-A generic target default can also add work at either level. Remove a
-redundant edge only after proving the child can run independently from a
-clean checkout, including retries. Leaving a required edge solely on
-the aggregate can break direct execution of the child.
+A suite can have one task per file and still rerun every file on a
+one-feature change. Check two things for each child.
 
-For Nx 24 and later, the documented per-file directives offer narrower
-hashes on supported plugins:
+1. **Can Nx replay the result?** Inspect the resolved child with
+   `nx show project <project> --json`. Keep inferred `cache: true`.
+   Check that CI uses the cache and that outputs such as coverage and
+   test reports are captured separately for each file. Resolve unexpected
+   `cache: false`, output collisions or cache bypasses at their source.
+   Preserve intentional exclusions and explain them.
+2. **What invalidates the result?** Use `@nx-depends-on` for project
+   scoping. Read the spec, fixtures, setup and app routes to identify
+   every project the file exercises. Put the directive on its own line
+   before the first code in the file. Use real Nx project names.
 
-- `// @nx-depends-on: checkout, payments` scopes the relevant project
-  inputs to the listed Nx projects and their dependencies. Use this for
-  well-bounded tests with known dependencies in Playwright, Cypress e2e,
-  Jest, or Vitest (Nx 24.1+). Include any app shell, backend or shared projects the test
-  exercises. For Nx-managed servers it also excludes server inputs.
-- `// @nx-ignore-server-inputs` omits server inputs for Playwright and
-  Cypress e2e with an Nx-managed server. Use it with Ultracache only
-  when the test runner's recorded reads and any explicit inputs cover
-  the app code and resources actually exercised. A browser visit by
-  itself doesn't make app code visible to the test process. Bare
-  imports of feature modules can bring that code into the recording.
-  Where coverage is uncertain, keep broader inputs. These directives
-  leave the server scheduling dependency in place.
-
-Vitest supports `@nx-depends-on` from Nx 24.1 and does not support
-`@nx-ignore-server-inputs`. Check the installed plugin version before
-using directives or assuming it can skip parent prerequisites. Keep a
-cross-app smoke test broad when it relies on the whole application.
-[Skip unaffected split e2e tests](https://nx.dev/docs/kb/skip-unaffected-e2e-tests)
-
-For a continuous dependency, `inputs: false` keeps the scheduling edge
-while excluding the server's declared inputs from the hash. Use it only
-when the test's remaining inputs cover the behavior it exercises. For
-example, a split target that depends on a continuous `shop:serve` can
-use this `dependsOn` entry. [Inputs of continuous dependencies](https://nx.dev/docs/reference/inputs#inputs-of-continuous-dependencies)
-
-```json
-{ "target": "serve", "projects": "shop", "inputs": false }
+```ts
+// @nx-depends-on: checkout, payments
 ```
 
-Use `nx show target inputs <project>:<split-target> --check <relevant-file> <unrelated-file>`
-where supported, and inspect Ultracache's recorded inputs in Nx Cloud after
-a real CI run. Declared inputs apply before a recording exists. Keep
-any relevant environment variables, runtime inputs, and dependencies
-that would otherwise be lost when server inputs are omitted. Inspect
-overrides for inadvertently replaced inferred inputs. Where the
-installed version supports the `"..."` spread token, use it when the
-intent is to extend the inferred array. Confirm both a cache hit on an
-unrelated edit and a miss on a relevant edit.
-[Nx inputs reference](https://nx.dev/docs/reference/inputs)
+Nx includes the listed projects' transitive dependencies. This example
+fits a checkout test that also exercises payments. A search test in the
+same suite could list just `search`. Avoid copying the same list across
+the suite or naming the entire app to cover unknowns.
+
+Playwright, Cypress e2e and Jest support the directive from Nx 24, Vitest
+from 24.1. Check the installed plugin. Cypress component tests and Gradle
+don't use this directive. For unsupported runners keep the child's normal
+inputs. Keep whole-app smoke tests and files with uncertain coverage broad.
+
+For Nx-managed servers the directive keeps the scheduling edge while
+excluding server inputs. Account for the shell, shared providers, styles,
+assets, API services, environment and runtime values the test needs.
+Keep required build and setup dependencies on the child so it can run
+alone on a retry. Avoid blanket input overrides and additional directives.
+
+### Verify a split task
+
+Check an exercised source file and one from an independent feature.
+Use the exact child name from the resolved project. This example checks
+the checkout spec against both features.
+
+```sh
+nx show target inputs shop:test-ci--src/checkout.spec.ts --check libs/checkout/src/index.ts libs/search/src/index.ts
+```
+
+Expect checkout to be included and search excluded. Nx can exit 1 when
+a file is excluded, so read the per-file output. If both are included,
+check the project graph, directive placement and target defaults that
+replace inferred inputs. If a required input is absent, correct the
+dependency list or restore broad inputs before relying on the cache.
+
+Without a recording the test project's own files can still invalidate
+siblings. Use a change in an unrelated **feature project** for this check.
+On a real pipeline, confirm which children ran and which were restored.
+[Skip unaffected split e2e tests](https://nx.dev/docs/kb/skip-unaffected-e2e-tests)
