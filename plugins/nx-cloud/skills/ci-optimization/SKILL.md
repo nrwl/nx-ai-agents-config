@@ -213,7 +213,9 @@ configuration as evidence for hypotheses still to be measured.
 A finding is a hypothesis until a change is measured in CI. When the user
 wants changes, not only findings, pick the ones that address the observed
 bottleneck, and keep task coverage and correct invalidation even where that
-leaves some performance on the table.
+leaves some performance on the table. Keep what CI checks the same: the same
+tests, coverage, triggers and base branch. Other improvements you notice
+belong in the report, not in the change.
 
 Balance doing everything at once against a smaller set of changes that can
 be reviewed and merged quickly, especially right after onboarding. A PR
@@ -227,8 +229,11 @@ their own review often work better as follow-ups: debarreling public
 exports, `@nx-depends-on` across many test files, reorganizing TypeScript
 project references, sharding.
 
-Verify through the normal Nx commands first: for cache changes, a cold run,
-a replay, a miss on a relevant edit and a hit on an unrelated one. Then run
+Verify with the cheapest check that proves the change before running whole
+suites locally: for an input change, compare the task's inputs or hash after a
+relevant edit and an unrelated one (`nx show target inputs <project>:<target>
+--check <file>` where supported); for other cache changes, a cold run, a
+replay, a miss on a relevant edit and a hit on an unrelated one. Then run
 the real pipeline on the change; [monitor-ci](../monitor-ci/SKILL.md) watches
 it. Check that the expected tasks ran, split tests covered the same files,
 servers started once per worker, and workers stopped after the distributed
