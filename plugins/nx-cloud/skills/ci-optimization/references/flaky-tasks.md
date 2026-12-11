@@ -45,7 +45,7 @@ toward the metric but are not listed.
 Read a failed attempt's log with the CLI:
 
 ```sh
-NX_CLOUD_EXPERIMENTAL_CLI=true npx nx-cloud pipeline task logs <runId> <taskId> --attempt 0 -o <file>
+npx nx-cloud pipeline task logs <runId> <taskId> --attempt 0 -o <file>
 ```
 
 Compare the failing part of several logs. The same test and assertion each time
