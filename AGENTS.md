@@ -34,7 +34,7 @@ Marketplaces, both named `nx-plugins`:
 
 Skills must work in every agent: no per-agent templating, no `$ARGUMENTS` or `` !`cmd` `` placeholders, no custom subagents, and no agent-specific tool names. Describe what to do, not how the agent should split up the work. Refer to tools by name and server ("the `ci_information` tool of the nx MCP server"), never in one agent's format (`mcp__nx-mcp__ci_information`).
 
-The nx-cloud skills reach Nx Cloud through `npx nx-cloud` and the hosted Nx Cloud MCP server. monitor-ci relies on the experimental Nx Cloud CLI (`NX_CLOUD_EXPERIMENTAL_CLI=true`) for `get pipeline`, `get logs` and `fix`.
+The nx-cloud skills reach Nx Cloud through `npx nx-cloud` and the hosted Nx Cloud MCP server. monitor-ci relies on the experimental Nx Cloud CLI (`NX_CLOUD_EXPERIMENTAL_CLI=true`) for `pipeline wait`, `pipeline get`, `pipeline logs` and `pipeline fix`. Check command names and flags against the client bundle production serves (`curl -s 'https://cloud.nx.app/nx-cloud/client/verify?shellVersion=5'` names its version, a tag in nrwl/ocean), not only against ocean's main branch.
 
 The Nx Cloud MCP server's URL can be overridden per agent (see the README). Claude Code's `.mcp.json` reads it from `${NX_CLOUD_MCP_URL:-<default>}`. `mcp.json` must hold a literal URL: Codex does not expand variables, and it drops a server whose URL fails to parse without saying so. Keep the default the same in both files, and keep the server name `nx-cloud`, which Codex users override in `config.toml`.
 

@@ -148,8 +148,14 @@ Two sources, and say which statements come from which:
 
 Use the Nx Cloud CLI where it has a command, and `npx nx-cloud api` (the
 `nx-cloud-api` skill: authentication, pagination, errors, counting rules) for
-the rest. The CLI commands need `NX_CLOUD_EXPERIMENTAL_CLI=true`; read their
-`--help` for flags and JSON shapes.
+the rest. The `pipeline` and `org` commands are part of the experimental Nx Cloud
+CLI and fail with `Unknown Command` without it: set
+`NX_CLOUD_EXPERIMENTAL_CLI=true` in front of each command, or as a line in the
+`.env.local` next to `nx.json`. Read their `--help` for flags and JSON shapes,
+and add `--json` for JSON output. A pipeline's `branch` is what its CI reported,
+usually the pull request number on a pull request; `--branch` takes either that
+or the git branch name. In a pnpm workspace, run `pnpm exec nx-cloud` instead of
+`npx nx-cloud`.
 
 | Data                                       | Source                                                                    |
 | ------------------------------------------ | ------------------------------------------------------------------------- |
