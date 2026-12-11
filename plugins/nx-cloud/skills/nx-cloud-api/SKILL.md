@@ -12,7 +12,9 @@ command finds `nx.json`, or pass `--nxCloudId <id>` to name the workspace
 (see Authentication).
 
 Run `npx nx-cloud api --help` (or `npx nx-cloud api` alone) once for syntax and
-options. This skill covers the workflow around it.
+options. This skill covers the workflow around it. In a pnpm workspace, run
+`pnpm exec nx-cloud` instead of `npx nx-cloud`: the workspace's `nx` package
+ships the `nx-cloud` command, and `npx` adds `npm warn` lines to stderr there.
 
 All output is JSON. stdout carries only the response data. stderr carries one
 JSON object per line: `{"error": ...}`, `{"output": ...}`, and, with `-i` or
@@ -100,6 +102,11 @@ npx nx-cloud api "<link from a previous response>" -o "$dir/next.json"
 # Address an entity by ID only through a path parameter.
 npx nx-cloud api 'runs/{runId}/tasks' -p runId="$run_id" -o "$dir/tasks.json"
 ```
+
+A CIPE's `branch` is the branch its CI reported, which on a pull request is
+usually the pull request number, not the git branch name. The `branch` filter of
+`cipes`, `run-groups` and `cipe-stats` matches either; the one of `runs` matches
+only the recorded branch. Check a filter's meaning with `--describe`.
 
 Pass a `links.*` value exactly as returned; it may already carry query
 parameters, and `-f` adds more. Full URLs are accepted only on the configured
