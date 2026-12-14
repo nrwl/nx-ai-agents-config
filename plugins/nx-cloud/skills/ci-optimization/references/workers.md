@@ -80,10 +80,12 @@ different resource classes separate.
   “Two of four workers stayed idle on small PRs.” Check VM minutes and
   wall time after the change.
 
-Without useful history, use the number of independent tasks after
-splitting, required machine types and the budget to propose provisional
-tiers. Start small with the minimum useful capacity, grow for a typical
-change and cap large at the useful parallel work that fits the budget.
+Without useful history, count independent tasks in the proposed CI
+graph. Count grouped unit suites by task, even when they contain many
+files. Use that count, required machine types and the budget to propose
+provisional tiers. Start small with the minimum useful capacity, grow
+for a typical change and cap large at the useful parallel work that
+fits the budget.
 For example, with one main job, a six-VM total limit and enough independent
 work, try one, three and five extra workers. Use fewer when the workload
 allows. If the limit leaves no room to vary counts, explain that constraint.
@@ -139,7 +141,7 @@ worker-templates:
     small: 1 linux-medium-js
     medium: 3 linux-medium-js
     large: 5 linux-medium-js
-    stop-after: [test-ci, e2e-ci]
+    stop-after: [test, e2e-ci]
 ```
 
 [Worker distribution](https://nx.dev/docs/features/ci-features/distribute-task-execution),

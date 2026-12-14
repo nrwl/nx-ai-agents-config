@@ -72,8 +72,10 @@ declared output, or dropping a volatile input.
 
 ## Narrow a split task's hash
 
-A suite can have one task per file and still rerun every file on a
-one-feature change. Check two things for each child.
+Apply this to [eligible split suites](atomization.md#decide-whether-to-split).
+Keep grouped unit tests on their normal project inputs. A suite can have
+one task per file and still rerun every file on a one-feature change.
+Check two things for each child.
 
 1. **Can Nx replay the result?** Inspect the resolved child with
    `nx show project <project> --json`. Keep inferred `cache: true`.
@@ -113,7 +115,7 @@ Use the exact child name from the resolved project. This example checks
 the checkout spec against both features.
 
 ```sh
-nx show target inputs shop:test-ci--src/checkout.spec.ts --check libs/checkout/src/index.ts libs/search/src/index.ts
+nx show target inputs shop-e2e:e2e-ci--src/checkout.spec.ts --check libs/checkout/src/index.ts libs/search/src/index.ts
 ```
 
 Expect checkout to be included and search excluded. Nx can exit 1 when

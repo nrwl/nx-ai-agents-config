@@ -1,25 +1,54 @@
-# Run atomized suites in CI
+# Atomize only heavy e2e and similar integration suites
 
-## Check every suite
+## Decide whether to split
 
 Start with the unit and e2e commands that CI runs, including scripts,
 matrices and custom targets. Confirm the workspace is connected to Nx
-Cloud. For each project use `nx show project <name> --json` to identify
+Cloud. Use `nx show project <name> --json` to identify
 the current target, plugin, split aggregate and children. A plugin entry
 alone doesn't show that CI runs the split suite.
 
-1. Configure the installed runner's plugin to infer missing children.
+Keep ordinary unit tests on their existing targets. A slow unit target
+can contain thousands of cheap tests. Splitting those files repeats
+runner startup, scheduling and cache work for little benefit. Preserve
+working splits already in CI. Flag questionable ones for review.
+
+For a new split, check both the work per file and the number of tasks.
+
+- Look for a small or moderate set of independent specs that each do
+  expensive work, such as a browser journey or an integration scenario
+  against real services. A browser runner alone doesn't establish cost.
+- Use recent uncached per-file times or test reports. If CI only records
+  suite totals, inspect the specs and time representative files locally
+  where practical. Separate shared setup from work each file performs.
+  Without timing data, require clear evidence of costly work per file.
+- Compare the number of children with available worker capacity and the
+  overhead of launching, scheduling and caching each task. A single file
+  offers no parallelism. If only a few files are slow, isolate those when
+  the runner supports it safely. Otherwise leave the suite grouped.
+
+For example, twelve independent checkout flows taking a minute each
+are good candidates. Two thousand short assertions or a suite dominated
+by one database setup should stay grouped. If nothing qualifies, continue
+with caching and worker sizing for the current task graph.
+
+## Wire eligible suites into CI
+
+1. Scope the runner's plugin to the selected suites. Avoid enabling
+   atomization across every project that uses the same runner.
    Preserve existing options. If no plugin is registered, use the matching
    version's setup and check for conflicts with manual targets.
 2. Compare the children reachable from the aggregate with the runner's
    test discovery. Inspect the graph with a command such as
-   `nx run shop:test-ci --graph=stdout`. Check fixtures, setup projects, browser selection,
-   retries, coverage thresholds and report merging. Each file needs
-   distinct outputs so parallel tasks and cache restores can coexist.
+   `nx run shop-e2e:e2e-ci --graph=stdout`. Check fixtures, setup projects,
+   browser selection, retries, coverage thresholds and report merging.
+   Give each file distinct outputs so parallel tasks and cache restores
+   can coexist.
 3. Run the aggregate in the same CI step with equivalent test selection.
-   For example, change `nx affected -t test` to `nx affected -t test-ci`
-   when every selected project has the replacement. In a mixed workspace
-   keep the original invocation for unsplit projects only. Check the
+   For example, change `nx affected -t test e2e` to
+   `nx affected -t test e2e-ci` when all selected e2e projects qualify
+   and have the replacement. In a mixed workspace keep the original
+   e2e invocation for unsplit projects only. Check the
    task graph for duplicate suites or dropped projects and update any
    target-based worker rules and shutdown conditions.
    If splitting bypasses a wrapper script, preserve its setup on the
@@ -28,9 +57,9 @@ alone doesn't show that CI runs the split suite.
 4. Verify per-file caching with
    [@nx-depends-on](cache-misses.md#narrow-a-split-tasks-hash).
 
-If the runner lacks atomization, explain the gap and consider a fixed
-number of shards with the runner's own `--shard=i/n` option where supported.
-For an existing split, check coverage and cache behavior before changing it.
+If an eligible suite's runner lacks atomization, explain the gap and
+consider a fixed number of shards with the runner's own `--shard=i/n`
+option where supported.
 
 ## Recognize what the runner actually infers
 
@@ -42,12 +71,8 @@ For an existing split, check coverage and cache behavior before changing it.
 | Vitest     | `@nx/vitest` needs a configured `ciTargetName` on versions supporting atomization. Check the installed plugin's discovery options against the suite's include and exclude patterns. |
 | Gradle     | For current `@nx/gradle`, check `ciTestTargetName` and the inferred CI tasks for the existing test and build commands.                                                              |
 
-For example, set `ciTargetName` on the existing Jest plugin in `nx.json`.
-Vitest uses the same option on `@nx/vitest`.
-
-```json
-{ "plugin": "@nx/jest/plugin", "options": { "ciTargetName": "test-ci" } }
-```
+Jest, Vitest and Gradle can run heavy integration suites as well as
+unit tests. Check what the selected target runs before configuring it.
 
 If no children appear, check plugin scope and discovery patterns against
 the runner's file list. Fix inference before switching CI.
@@ -55,11 +80,12 @@ the runner's file list. Fix inference before switching CI.
 
 ## Use history to prioritize and verify
 
-If CI executions exist, use `task-stats` with `isCI=true` and
+For eligible suites, use `task-stats` with `isCI=true` and
 `percentiles=50` and `95` to find the suites with the most miss time.
 Sum each day's miss count times its mean miss duration. Compare daily
 p50 and p95 to see how much durations vary. For sharded suites check
-whether a slow shard delays the whole group.
+whether a slow shard delays the whole group. Suite totals alone cannot
+tell you how expensive individual files are.
 
 Trace the tasks that determine when the pipeline finishes. Follow
 `links.dependencies` for distributed tasks and compare start and end

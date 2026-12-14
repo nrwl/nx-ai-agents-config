@@ -1,6 +1,6 @@
 ---
 name: ci-optimization
-description: Optimize Nx Cloud CI after onboarding or migration and in existing workspaces. Set up test atomization, per-file caching with @nx-depends-on, and dynamic worker counts within a VM budget. Use for slow or expensive CI, flaky tasks, splitting or sharding tests, shared dev servers, low cache hit rates, broad inputs, worker utilization, stop-after, launch templates, compute and credit trends, recurring checks, and finishing nx init or Turborepo migrations. Use the nx-cloud-api skill for recorded data.
+description: Optimize Nx Cloud CI after onboarding or migration and in existing workspaces. Atomize only costly e2e or similar integration suites, keep unit tests grouped, scope per-file caching with @nx-depends-on, and vary worker counts within a VM budget. Use for slow or expensive CI, flaky tasks, splitting or sharding tests, shared dev servers, low cache hit rates, broad inputs, worker utilization, stop-after, launch templates, compute and credit trends, recurring checks, and finishing nx init or Turborepo migrations. Use the nx-cloud-api skill for recorded data.
 ---
 
 # CI optimization
@@ -17,29 +17,32 @@ selected configurations. Check the installed Nx and plugin versions and
 the resolved targets. Preserve the tests, coverage, reports, triggers and
 base branch. Keep working configuration and change only what's needed.
 
-1. **Run atomized tests in CI.** Inventory the unit and e2e suites CI runs.
-   Enable the Atomizer for each supported suite. Inspect the inferred
-   per-file targets and switch CI to their aggregate (often `test-ci` or
-   `e2e-ci`). Check that every suite still runs once, including projects
-   that only have the original target. Share an app server per worker for
-   split e2e tests. See [atomization.md](references/atomization.md).
-2. **Cache each split task independently.** Check that each child is
+1. **Atomize only heavy e2e or similar integration tests.** Keep ordinary
+   unit tests grouped. Split a suite only when it has a manageable number
+   of independent files and each file costs enough to justify a separate
+   task. A long suite of many quick tests doesn't qualify. Use per-file
+   timings when available. Without history, look for clear evidence of
+   expensive work in each spec. When unsure, leave the suite grouped.
+   Preserve existing splits. For eligible suites, switch CI to the split
+   aggregate (often `e2e-ci`), share a server per worker and verify every
+   suite still runs once. See [atomization.md](references/atomization.md).
+2. **Cache eligible split tasks independently.** Check that each child is
    cacheable. For supported runners, compare the projects each spec
    exercises with the child's existing inputs, including transitive
    dependencies. Add a directive such as
    `// @nx-depends-on: checkout, payments` only when it safely removes
    unrelated projects. Leave files alone when the same projects would
-   still be included. Verify that a relevant
-   edit invalidates that child and an unrelated feature edit leaves it
-   reusable. Keep broad inputs for whole-app tests or uncertain dependencies
-   and name the exceptions. See
-   [cache-misses.md](references/cache-misses.md#narrow-a-split-tasks-hash).
+   still be included. Verify that a relevant edit invalidates that child
+   and an unrelated feature edit leaves it reusable. Keep broad inputs
+   for whole-app tests or uncertain dependencies and name the exceptions.
+   See [cache-misses.md](references/cache-misses.md#narrow-a-split-tasks-hash).
 3. **Vary worker counts with the workload.** Set up distribution for
    eligible CI jobs and configure small, medium and large pools.
-   Use recent comparable CI executions to estimate counts after cache hits,
-   accounting for the new split. If the budget is unclear, ask how many VMs
-   may run at once per pipeline, including main jobs. Without history,
-   start within that limit and refine from the first runs.
+   Use recent comparable CI executions to estimate the work remaining
+   after cache hits, even if no suite qualifies for splitting. If the
+   budget is unclear, ask how many VMs may run at once per pipeline,
+   including main jobs. Without history, start within that limit and
+   refine from the first runs.
    See [workers.md](references/workers.md#size-the-pool).
 
 If a history lookup fails, report that the data is unavailable and
@@ -48,8 +51,9 @@ workspace ID. An unavailable history is different from a verified empty
 history.
 
 For each check, report what was already working, what changed, how you
-verified it and any gaps. Include the suites split, how many children
-have scoped inputs, and the proposed or configured counts and VM ceiling.
+verified it and any gaps. Explain which suites you split or kept grouped
+and why. Include the number of children with scoped inputs and the proposed
+or configured worker counts and VM ceiling.
 
 ### Check defaults before adding configuration
 
@@ -165,9 +169,9 @@ suspected causes of a miss.
 ## Verify the change
 
 Start with resolved targets and focused input checks before running whole
-suites. Run a representative child with a new input hash and caching
-enabled. Repeat for a hit, then change one feature and confirm its child
-reruns while an independent sibling hits the cache.
+suites. For split suites, run a representative child with a new input
+hash and caching enabled. Repeat for a hit, then change one feature and
+confirm its child reruns while an independent sibling hits the cache.
 
 If Nx requires Cloud to run an aggregate locally, inspect its graph and
 execute the exact child names from it with `nx run-many -t <child1> <child2>`.
