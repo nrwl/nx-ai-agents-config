@@ -24,8 +24,15 @@ base branch. Keep working configuration and change only what's needed.
    timings when available. Without history, look for clear evidence of
    expensive work in each spec. When unsure, leave the suite grouped.
    Preserve existing splits. For eligible suites, switch CI to the split
-   aggregate (often `e2e-ci`), share a server per worker and verify every
-   suite still runs once. See [atomization.md](references/atomization.md).
+   aggregate (often `e2e-ci`) and verify every suite still runs once.
+
+   **Share servers through continuous task dependencies.** For new and
+   existing atomized e2e suites, make every per-file target depend on
+   the same continuous Nx target for each local server it needs. Wait
+   for readiness and reuse the running server across specs on a worker.
+   Check the child dependencies and verify one startup per server on
+   that worker. See [atomization.md](references/atomization.md).
+
 2. **Cache eligible split tasks independently.** Check that each child is
    cacheable. For supported runners, compare the projects each spec
    exercises with the child's existing inputs, including transitive
@@ -52,8 +59,9 @@ history.
 
 For each check, report what was already working, what changed, how you
 verified it and any gaps. Explain which suites you split or kept grouped
-and why. Include the number of children with scoped inputs and the proposed
-or configured worker counts and VM ceiling.
+and why. Include evidence of server reuse where applicable, the number of
+children with scoped inputs and the proposed or configured worker counts
+and VM ceiling.
 
 ### Check defaults before adding configuration
 

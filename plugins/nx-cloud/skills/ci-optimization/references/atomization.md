@@ -54,7 +54,8 @@ with caching and worker sizing for the current task graph.
    If splitting bypasses a wrapper script, preserve its setup on the
    machine that runs the tests. Check where browser binaries and system
    dependencies are installed and whether they reach each worker.
-4. Verify per-file caching with
+4. [Share local servers through continuous dependencies](#share-a-server-and-preserve-readiness).
+5. Verify per-file caching with
    [@nx-depends-on](cache-misses.md#narrow-a-split-tasks-hash).
 
 If an eligible suite's runner lacks atomization, explain the gap and
@@ -96,12 +97,26 @@ summed miss time, per-file startup cost and pipeline wall time after splitting.
 
 ## Share a server and preserve readiness
 
-Check the target the runner's CI config actually starts. For Nx-managed
-startup, resolve it to a continuous target such as `shop:serve-static`
-and check the split tasks' graph for the corresponding dependencies.
-Preserve any build this server consumes. Use a configured port and a
-readiness check for the test URL. `continuous: true` describes the
-lifecycle and by itself says nothing about when an endpoint responds.
+For each local app or API the suite starts, reuse a single Nx serve
+target across all specs that need it. Mark the long-running **server**
+target `continuous: true`. Keep test targets finite. Preserve any builds
+the server consumes. If tests already use a deployed endpoint, keep
+that setup and skip local server startup.
+
+Every atomized child must depend on the same server task, including
+when run alone on a retry. A dependency on the aggregate alone cannot
+ensure this. Prefer dependencies inferred by the runner plugin. When
+inference is missing, fix the runner configuration or add the dependency
+to the matching child targets, preserving their existing `dependsOn`
+entries. Remove redundant per-spec start and stop commands once Nx owns
+the server lifecycle.
+
+Check readiness as well as startup. On Nx versions that support it, keep
+or set a target-level `readyWhen` check on the server and verify that each
+child waits with `waitFor: "ready"`. Otherwise preserve an equivalent
+readiness check before the tests run. Without it, the runner can probe
+too early and start a second server.
+[Continuous task dependencies and readiness](https://nx.dev/docs/reference/project-configuration#continuous)
 
 - For Playwright inference, use a plain Nx command such as
   `nx run shop:serve-static`, set `webServer.reuseExistingServer: true`
@@ -119,11 +134,18 @@ lifecycle and by itself says nothing about when an endpoint responds.
   dependency and actual reuse since a custom preset can change behavior.
   [Nx Cypress configuration](https://nx.dev/docs/technologies/test-tools/cypress/introduction)
 
-For example, set `continuous` on the existing `shop:serve-static`
-target in the app's project configuration and keep its serving options.
+For example, keep the existing command and options on `shop:serve-static`
+and configure the readiness check for its actual URL.
 
 ```json
-{ "targets": { "serve-static": { "continuous": true } } }
+{
+  "targets": {
+    "serve-static": {
+      "continuous": true,
+      "readyWhen": { "url": "http://localhost:4200" }
+    }
+  }
+}
 ```
 
 In the Playwright config, point `webServer` at that target and use the
@@ -137,14 +159,28 @@ webServer: {
 },
 ```
 
-Test several files together on the same worker. If they share a mutable
-database or port and cannot run safely together, isolate the resource or
-use `scheduling-constraints` with `cannot-run-with` on the
+Check the resolved graph under the CI environment with
+`nx run shop-e2e:e2e-ci --graph=stdout`. On versions that expose
+`tasks.continuousDependencies`, inspect each `e2e-ci--…` entry. In this
+example they should all point to `shop:serve-static`. The expected
+`dependsOn` entry on each child looks like this when using Nx readiness.
+Keep it if already inferred.
+
+```json
+{ "projects": ["shop"], "target": "serve-static", "waitFor": "ready" }
+```
+
+Run two different children with fresh input hashes in **one Nx invocation**
+on one worker with caching enabled. Check logs or process IDs for one
+startup per server, both specs executing and no restart between them.
+Separate workers can each start their own server. If only the graph
+was checked, report runtime reuse as unverified.
+
+If specs share a mutable database or port and cannot run safely together,
+isolate the resource or use `scheduling-constraints` with `cannot-run-with` on the
 `worker-templates` entry to keep conflicting tasks from overlapping on
 one worker. Match the atomized target names and include the same task
 group in `cannot-run-with` if its tasks conflict with each other. Set
 `parallelism: false` on a target when it needs exclusive execution on
-its machine. Worker-local server reuse can coexist with
-one server startup on each of several workers. Use task and worker logs
-to distinguish that from a startup per spec.
+its machine.
 [Nx project configuration](https://nx.dev/docs/reference/project-configuration)
