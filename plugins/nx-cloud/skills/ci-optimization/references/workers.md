@@ -36,6 +36,55 @@ across two windows of the same length. Check whether a rise in total credits
 comes from higher volume or cost per run. Split the default branch from PRs and
 tie a step change to its date and a change in `.nx/workflows` or CI config.
 
+## Preserve concurrency constraints
+
+Before changing distribution or splitting a suite, find where CI limits
+concurrency. Check `--parallel=1`, workspace defaults, assignment rules
+with `parallelism: 1`, existing scheduling constraints and runner settings
+such as Playwright's `workers: 1`, Jest's `--runInBand` and Vitest's
+`fileParallelism: false`. Trace each setting to the affected projects
+and targets. A runner limit applies within each invocation. Two atomized
+tasks can launch separate invocations on the same worker.
+
+Find the resource that makes overlap unsafe. Look at setup and teardown,
+shared mutable test data, ports, output paths and previous failures.
+Several specs can safely read from the same continuous server. If they
+reset the same database between tests, they may need to run one at a
+time. Add a constraint only for a confirmed conflict. Keep unexplained
+limits in place and ask about their purpose before changing them.
+
+In `.nx/pipelines/ci.yaml`, find the worker template selected by the
+job's `workers` field. Merge the rule into that template and preserve
+its sizes, existing rules and shutdown conditions. For example, suppose
+the shop feature specs reset the same database on each worker.
+
+```yaml
+worker-templates:
+  checks:
+    scheduling-constraints:
+      - projects: ['@org/shop-e2e']
+        targets: ['e2e-ci--src/features/*']
+        cannot-run-with:
+          - projects: ['${self.project}']
+            targets: ['e2e-ci--src/features/*']
+```
+
+Both sides match the feature spec targets because those tasks conflict
+with each other. `${self.project}` restricts the other task to the same
+project. If different projects share the resource, include every
+conflicting group in the selectors. Keep unrelated work eligible to
+run, including lint and ordinary unit tests. Avoid broad patterns that
+also match the continuous server or readiness tasks needed by the specs.
+
+Use the workflow's actual configuration format. Validate the YAML
+against its schema. Inspect the CI task graph and list which projects,
+targets and configurations each rule selects. Check a conflicting pair
+and a compatible pair. Preserve runner settings that still protect work
+inside a single invocation. For a recorded run, compare time intervals
+on each worker. Without a run, report that only the configuration and
+selectors were checked.
+[Nx Cloud scheduling constraints](https://nx.dev/docs/features/ci-features/distribute-task-execution)
+
 ## Size the pool
 
 ### Establish the VM budget

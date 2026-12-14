@@ -176,11 +176,7 @@ startup per server, both specs executing and no restart between them.
 Separate workers can each start their own server. If only the graph
 was checked, report runtime reuse as unverified.
 
-If specs share a mutable database or port and cannot run safely together,
-isolate the resource or use `scheduling-constraints` with `cannot-run-with` on the
-`worker-templates` entry to keep conflicting tasks from overlapping on
-one worker. Match the atomized target names and include the same task
-group in `cannot-run-with` if its tasks conflict with each other. Set
-`parallelism: false` on a target when it needs exclusive execution on
-its machine.
-[Nx project configuration](https://nx.dev/docs/reference/project-configuration)
+Server reuse and concurrent test safety are separate checks. If specs
+can interfere with one another, [preserve concurrency constraints](workers.md#preserve-concurrency-constraints)
+on the per-file tasks. Check that the server and its readiness tasks
+can still run alongside the tests.

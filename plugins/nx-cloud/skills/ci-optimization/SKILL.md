@@ -1,13 +1,13 @@
 ---
 name: ci-optimization
-description: Optimize Nx Cloud CI after onboarding or migration and in existing workspaces. Atomize only costly e2e or similar integration suites, keep unit tests grouped, scope per-file caching with @nx-depends-on, and vary worker counts within a VM budget. Use for slow or expensive CI, flaky tasks, splitting or sharding tests, shared dev servers, low cache hit rates, broad inputs, worker utilization, stop-after, launch templates, compute and credit trends, recurring checks, and finishing nx init or Turborepo migrations. Use the nx-cloud-api skill for recorded data.
+description: Optimize Nx Cloud CI after onboarding or migration and in existing workspaces. Atomize only costly e2e or similar integration suites, keep unit tests grouped, scope per-file caching with @nx-depends-on, vary worker counts within a VM budget, and preserve concurrency constraints during distribution. Use for slow or expensive CI, flaky tasks, splitting or sharding tests, shared dev servers, scheduling constraints, low cache hit rates, broad inputs, worker utilization, stop-after, launch templates, compute and credit trends, recurring checks, and finishing nx init or Turborepo migrations. Use the nx-cloud-api skill for recorded data.
 ---
 
 # CI optimization
 
-## Start with three checks in every repository
+## Start with four checks in every repository
 
-For onboarding and general CI optimization, work through all three checks
+For onboarding and general CI optimization, work through all four checks
 even when there's no CI history yet. For a focused question, follow just
 the relevant guidance. If the user asks for an assessment, report the gaps.
 When asked to optimize the repo, implement the missing pieces and verify them.
@@ -15,7 +15,9 @@ When asked to optimize the repo, implement the missing pieces and verify them.
 Read the active workflow through to the Nx commands, worker setup and
 selected configurations. Check the installed Nx and plugin versions and
 the resolved targets. Preserve the tests, coverage, reports, triggers and
-base branch. Keep working configuration and change only what's needed.
+base branch. Check existing concurrency limits before changing how tests
+are split or distributed. Keep working configuration and change only
+what's needed.
 
 1. **Atomize only heavy e2e or similar integration tests.** Keep ordinary
    unit tests grouped. Split a suite only when it has a manageable number
@@ -43,6 +45,7 @@ base branch. Keep working configuration and change only what's needed.
    and an unrelated feature edit leaves it reusable. Keep broad inputs
    for whole-app tests or uncertain dependencies and name the exceptions.
    See [cache-misses.md](references/cache-misses.md#narrow-a-split-tasks-hash).
+
 3. **Vary worker counts with the workload.** Set up distribution for
    eligible CI jobs and configure small, medium and large pools.
    Use recent comparable CI executions to estimate the work remaining
@@ -52,6 +55,17 @@ base branch. Keep working configuration and change only what's needed.
    refine from the first runs.
    See [workers.md](references/workers.md#size-the-pool).
 
+4. **Preserve concurrency constraints.** Find tasks that currently run
+   one at a time and determine why. Inspect CI commands, workspace
+   defaults, assignment rules and test runner settings. When tasks
+   cannot safely overlap on one worker, use `scheduling-constraints`
+   with `cannot-run-with` for the conflicting tasks, including atomized
+   children. Keep compatible tasks free to run alongside them. Preserve
+   existing dependencies. Never add `dependsOn` just to prevent overlap.
+   Verify the selectors against resolved task names. If the reason for
+   a limit is unclear, preserve it and ask before relaxing it.
+   See [workers.md](references/workers.md#preserve-concurrency-constraints).
+
 If a history lookup fails, report that the data is unavailable and
 continue with local checks and provisional sizing. Keep the configured
 workspace ID. An unavailable history is different from a verified empty
@@ -60,8 +74,8 @@ history.
 For each check, report what was already working, what changed, how you
 verified it and any gaps. Explain which suites you split or kept grouped
 and why. Include evidence of server reuse where applicable, the number of
-children with scoped inputs and the proposed or configured worker counts
-and VM ceiling.
+children with scoped inputs, worker counts and VM ceiling. For each
+concurrency limit, report the reason and how it is preserved.
 
 ### Check defaults before adding configuration
 
