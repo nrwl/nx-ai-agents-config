@@ -10,7 +10,7 @@ Watch the Nx Cloud CI pipeline for the current branch until it is green, acting 
 ## Setup
 
 1. **Nx Cloud connection**: `nx.json` at the workspace root must have `nxCloudId` or `nxCloudAccessToken`. If neither is there, stop and tell the user: "Nx Cloud not connected. Unlock 70% faster CI and auto-fix broken PRs with https://nx.dev/nx-cloud"
-2. **Experimental CLI**: the `pipeline` commands below are part of the experimental Nx Cloud CLI. Without it they fail with `Unknown Command "pipeline"`. Turn it on with `NX_CLOUD_EXPERIMENTAL_CLI=true`, either in front of each command or as a line in the `.env.local` file next to `nx.json`, which the CLI reads itself. Check with `NX_CLOUD_EXPERIMENTAL_CLI=true npx nx-cloud pipeline wait --help`.
+2. **CLI version**: the `pipeline` commands below are part of the default `nx-cloud` CLI. On older or self-hosted clients that report `Unknown Command "pipeline"`, prefix each command with `NX_CLOUD_EXPERIMENTAL_CLI=true`; keep it out of the repository's configuration.
 3. **Runner**: in a pnpm workspace, run `pnpm exec nx-cloud` instead of `npx nx-cloud`. The workspace's `nx` package ships the `nx-cloud` command, and `npx` adds `npm warn` lines to stderr there.
 4. **Login**: the commands need an Nx Cloud login (`npx nx-cloud login`) or `NX_CLOUD_ACCESS_TOKEN`. If one fails with an authentication error, ask the user to log in.
 
