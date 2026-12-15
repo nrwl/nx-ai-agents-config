@@ -1,8 +1,7 @@
-# Workers: utilization, compute, sizing and setup
+# Worker utilization, compute, sizing and setup
 
 How many workers a pipeline gets, how big they are, what they install and when
-they stop decide both wall time and credits. The first half reads what the
-workers did in recorded data; the second half changes the configuration.
+they stop decide both wall time and credits.
 [Distribute task execution](https://nx.dev/docs/features/ci-features/distribute-task-execution),
 [Nx Cloud CI configuration](https://nx.dev/docs/reference/nx-cloud/ci-config)
 
@@ -32,92 +31,171 @@ the sum of `cipe-stats` credits for the same days.
 
 ## Trend
 
-Compare two windows of the same length, measured the same way: credits and VM
-minutes per CIPE (average and p50/p95), and the CIPE count. Total credits can
-rise only because more pipelines ran. Split the default branch from PRs, and
+Compare credits and VM minutes per CIPE (average and p50/p95) and CIPE count
+across two windows of the same length. Check whether a rise in total credits
+comes from higher volume or cost per run. Split the default branch from PRs and
 tie a step change to its date and a change in `.nx/workflows` or CI config.
 
-## One pipeline's workers
+## Preserve concurrency constraints
 
-The run groups with workers are the ones with a `workerCount` above zero
-(`views/v0/pipeline-status/{cipeId}` lists a CIPE's run groups); follow their
-`links.workers`. Each worker has its `launchTemplate`, `cpuCores`,
-`onlineAt`/`offlineAt`, `avgCpu`/`maxCpu` (percent, 100 per full core) and
-`avgMemory`/`maxMemory` (bytes, against `totalMemory`). With the tasks of the
-pipeline, which carry `workerName`, `startedAt` and `completedAt`, work out per
-worker:
+Before changing distribution or splitting a suite, find where CI limits
+concurrency. Check `--parallel=1`, workspace defaults, assignment rules
+with `parallelism: 1`, existing scheduling constraints and runner settings
+such as Playwright's `workers: 1`, Jest's `--runInBand` and Vitest's
+`fileParallelism: false`. Trace each setting to the affected projects
+and targets. A runner limit applies within each invocation. Two atomized
+tasks can launch separate invocations on the same worker.
 
-- **startup:** from the run group's creation to `onlineAt`, and to its first
-  task;
-- **busy:** the union of its tasks' intervals, over its online time. Leave
-  out `continuous` tasks (dev servers for e2e), which run for as long as their
-  consumers;
-- **idle tail:** from its last task to `offlineAt`.
+Find the resource that makes overlap unsafe. Look at setup and teardown,
+shared mutable test data, ports, output paths and previous failures.
+Several specs can safely read from the same continuous server. If they
+reset the same database between tests, they may need to run one at a
+time. Add a constraint only for a confirmed conflict. Keep unexplained
+limits in place and ask about their purpose before changing them.
 
-Low busy time on many workers points at a fleet larger than the work, or a
-long task that everything else waits for (see [atomization.md](atomization.md)). Low `avgCpu` with
-high busy time suggests a smaller resource class or more parallelism per
-worker; `maxMemory` near the limit suggests the opposite. Compare runs that did
-the same amount of work (similar summed cache-miss time), not just the same
-branch.
+In `.nx/pipelines/ci.yaml`, find the worker template selected by the
+job's `workers` field. Merge the rule into that template and preserve
+its sizes, existing rules and shutdown conditions. For example, suppose
+the shop feature specs reset the same database on each worker.
+
+```yaml
+worker-templates:
+  checks:
+    scheduling-constraints:
+      - projects: ['@org/shop-e2e']
+        targets: ['e2e-ci--src/features/*']
+        cannot-run-with:
+          - projects: ['${self.project}']
+            targets: ['e2e-ci--src/features/*']
+```
+
+Both sides match the feature spec targets because those tasks conflict
+with each other. `${self.project}` restricts the other task to the same
+project. If different projects share the resource, include every
+conflicting group in the selectors. Keep unrelated work eligible to
+run, including lint and ordinary unit tests. Avoid broad patterns that
+also match the continuous server or readiness tasks needed by the specs.
+
+Use the workflow's actual configuration format. Validate the YAML
+against its schema. Inspect the CI task graph and list which projects,
+targets and configurations each rule selects. Check a conflicting pair
+and a compatible pair. Preserve runner settings that still protect work
+inside a single invocation. For a recorded run, compare time intervals
+on each worker. Without a run, report that only the configuration and
+selectors were checked.
+[Nx Cloud scheduling constraints](https://nx.dev/docs/features/ci-features/distribute-task-execution)
 
 ## Size the pool
 
-Size the pool based on queued independent tasks, utilization, startup
-time, and task duration from comparable pipelines. Fewer workers help
-when small PRs are mostly cache hits. More workers help when large
-changes have a ready queue that outlasts startup. Use a larger machine
-when representative tasks hit memory or CPU limits. When one slow
-task dominates, try improving that task first.
+### Establish the VM budget
+
+Look for an agreed limit in the request or CI configuration. If unclear,
+ask “How many VMs can a pipeline use at peak, including the main job?”
+Give the current peak when known. Confirm whether a stated limit counts extra
+workers or all VMs. For unattended reviews, give an estimate within the
+existing allocation and flag any unknown budget.
+
+Account for all jobs that can overlap, including matrix legs, main jobs
+and other pools. Split the available capacity across simultaneous jobs.
+A main-job worker shares its job's machine. Count that VM once. On Nx
+Cloud CI this worker is on by default. External `start-workers` doesn't
+create a main-job worker from the pipeline YAML.
+
+### Estimate small, medium and large
+
+Use representative completed pipelines when available. Sample small
+PRs, typical changes and broad changes separately. Preserve a link to
+each baseline. Compare similar workloads after cache hits and keep
+different resource classes separate.
+
+- Inspect `compute.resourcePackingEnabled` where available. A true value
+  can cover a mix of run groups. Missing means unknown. Packing controls
+  concurrency within a worker. Let it handle CPU and memory placement.
+- Follow `links.workers` on the run group and `links.workerTime` where
+  available. Compare boot and setup time, busy share, idle time between
+  tasks and after the last task, CPU and peak memory. If worker time is
+  unavailable, estimate busy time from the union of executed task
+  intervals per worker, excluding long-lived servers.
+- Start from observed peak concurrent workers on comparable runs.
+  For each tier, compare the peak with how many workers were busy at
+  the same time through most of the run. Reduce a tier when workers
+  repeatedly sit idle. Increase it when independent tasks wait for slots
+  longer than another worker takes to start. Check task dependencies and
+  assignment rules first. More workers won't shorten a serial chain.
+  After atomizing, recheck how many children are ready together and how
+  many miss the cache.
+- Choose the smallest pool that clears each workload's queue within the
+  time goal and VM budget. Explain the counts using observations such as
+  “Two of four workers stayed idle on small PRs.” Check VM minutes and
+  wall time after the change.
+
+Without useful history, count independent tasks in the proposed CI
+graph. Count grouped unit suites by task, even when they contain many
+files. Use that count, required machine types and the budget to propose
+provisional tiers. Start small with the minimum useful capacity, grow
+for a typical change and cap large at the useful parallel work that
+fits the budget.
+For example, with one main job, a six-VM total limit and enough independent
+work, try one, three and five extra workers. Use fewer when the workload
+allows. If the limit leaves no room to vary counts, explain that constraint.
+Revisit after several representative runs.
 
 ### Match the active CI configuration
+
+If an eligible job has no pool, add one using the workflow's CI provider.
+On Nx Cloud CI, select a worker template on the job. For external CI,
+start Workers before the distributed commands. Check that the job runs
+cacheable Nx tasks, the workers can install and execute them, and the
+workflow can release them. Keep deployment and other intentionally
+undistributed steps outside the pool.
 
 | Active setup                                    | Sizing                                                                                                                                                                                                                                   | Worker lifecycle                                                                                                                                                 |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Nx Cloud CI in `.nx/pipelines/ci.yaml`          | Select a worker template from the job's `workers` setting. A `worker-templates` entry can use `small`, `medium` and `large`. Nx Cloud sizes from remaining work after cache hits, starting the small pool and adding capacity as needed. | Set `stop-after` on the worker template entry when needed for the distributed targets.                                                                           |
 | External CI using `nx-cloud start-workers`      | For `.nx/pipelines/ci.yaml`, use the selected `worker-templates` entry. If the run still reads `.nx/ci-config.yaml`, that format uses `dte.distribute-on`.                                                                               | Current pipeline format uses `stop-after`. The older CI config uses `lifecycle.stop-after`.                                                                      |
-| External CI using `nx-cloud start-ci-run` flags | Pass `--distribute-on` a worker count and launch template, or a dynamic changeset file.                                                                                                                                                  | Use the CLI's supported stop flag. Older docs use `--stop-agents-after`, and current docs use `--stop-workers-after`. Check the version and `--help` used in CI. |
+| External CI using `nx-cloud start-ci-run` flags | Pass `--distribute-on` the path to a dynamic changeset file.                                                                                                                                                                             | Use the CLI's supported stop flag. Older docs use `--stop-agents-after`, and current docs use `--stop-workers-after`. Check the version and `--help` used in CI. |
 
-For dynamic pipeline pools, all three sizes are required. Keep at least
-the same count for each launch template at every larger tier so the pool
-can grow. With no stored task timings, as in a new workspace, every
-distributed command picks `large`. Flag that when comparing the first
-before-and-after runs, since worker counts can change as timings accumulate.
-[Nx Cloud CI configuration](https://nx.dev/docs/reference/nx-cloud/ci-config)
+Set all three tiers explicitly for a dynamic pool. In pipeline YAML
+replace a fixed count with the tiers, keeping the job wired to the
+selected template. Counts are totals per launch template. They can only
+stay level or increase at each step. The small pool starts immediately.
+At each distributed command, Nx Cloud sizes up based on remaining work
+after cache hits. It adds only the difference and retains earlier workers.
+With no stored timings it selects large, so even the first run must fit
+the budget. [Nx Cloud CI configuration](https://nx.dev/docs/reference/nx-cloud/ci-config)
 
-For external CLI changesets, a file can look like this:
+For external CI with `start-ci-run`, adapt this example to the available
+capacity. Pass the file path on the existing command.
 
 ```yaml
 # .nx/workflows/dynamic-changesets.yaml
 distribute-on:
-  small-changeset: 2 linux-medium-js
-  medium-changeset: 4 linux-medium-js
-  large-changeset: 8 linux-medium-js
+  small-changeset: 1 linux-medium-js
+  medium-changeset: 3 linux-medium-js
+  large-changeset: 5 linux-medium-js
 ```
 
 ```sh
 npx nx-cloud start-ci-run --distribute-on=".nx/workflows/dynamic-changesets.yaml"
 ```
 
-These counts show the shape. Choose counts from the repo's run data.
-In external CI, run worker startup where the workflow expects it, often
-early enough to overlap boot and dependency installation in the main
-job. [Worker distribution](https://nx.dev/docs/features/ci-features/distribute-task-execution),
-[Nx Cloud CLI](https://nx.dev/docs/reference/nx-cloud-cli),
-[CI config migration](https://nx.dev/docs/kb/migrate-from-ci-config)
-
-In `.nx/pipelines/ci.yaml`, select the worker template with `workers: pr`
-on the job, set all three sizes, and include the targets that account for the
-job's distributed commands in `stop-after`:
+For Nx Cloud CI, the six-VM example above can use this entry in
+`.nx/pipelines/ci.yaml` with `workers: pr` on the job. Keep custom
+launch templates and existing constraints. Adapt counts to the budget
+and evidence for the repository.
 
 ```yaml
 worker-templates:
   pr:
-    small: 2 linux-medium-js
-    medium: 4 linux-medium-js
-    large: 8 linux-medium-js
-    stop-after: [test-ci, e2e-ci]
+    small: 1 linux-medium-js
+    medium: 3 linux-medium-js
+    large: 5 linux-medium-js
+    stop-after: [test, e2e-ci]
 ```
+
+[Worker distribution](https://nx.dev/docs/features/ci-features/distribute-task-execution),
+[Nx Cloud CI commands](https://nx.dev/docs/reference/nx-cloud/ci-commands),
+[CI config migration](https://nx.dev/docs/kb/migrate-from-ci-config)
 
 ## Stop after the actual distributed work
 
