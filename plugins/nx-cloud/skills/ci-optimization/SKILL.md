@@ -5,6 +5,13 @@ description: Optimize Nx Cloud CI after onboarding or migration and in existing 
 
 # CI optimization
 
+## Moving CI to Nx Cloud CI
+
+When the user wants to move CI from GitHub Actions or another provider,
+start with [Moving CI to Nx Cloud CI](references/move-to-nx-cloud-ci.md).
+The goal is for Nx Cloud to run the checks. An external provider can
+already use Nx Cloud for caching and distribution.
+
 ## Start with four checks in every repository
 
 For onboarding and general CI optimization, work through all four checks
