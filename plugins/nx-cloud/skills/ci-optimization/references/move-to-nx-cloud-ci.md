@@ -13,12 +13,6 @@ package scripts. Following those calls reveals the actual checks. It also
 helps to look in the other direction. Which branch rules, downstream
 workflows and artifact consumers depend on this workflow?
 
-Before editing, a short summary gives the user a chance to correct the
-scope. For example, “I'd move `ci.yml` and
-`e2e.yml` together because they check the same changes. I'd leave the
-nightly benchmarks, releases and deploys with their secrets on GitHub.
-The deploy currently waits for `ci.yml`, so its trigger needs to change.”
-
 - **Checks split across files or jobs.** When triggers, filters and
   setup match, one pipeline can install once and let Nx order the tasks.
   Compatible `nx affected` calls can share a target list. Keep the scope of
