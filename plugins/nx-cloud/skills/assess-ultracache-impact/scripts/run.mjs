@@ -4,7 +4,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { atomizedRuns, findSuites, suiteResults } from './atomized.mjs';
+import {
+  atomizedRuns,
+  findSuites,
+  mapServerInputs,
+  suiteResults,
+} from './atomized.mjs';
 import {
   ignoredFile,
   onlyIgnored,
@@ -43,6 +48,7 @@ const { values: args } = parseArgs({
     ci: { type: 'string' },
     'pr-runs': { type: 'string' },
     timings: { type: 'string' },
+    'e2e-server-inputs': { type: 'string' },
     atomized: { type: 'string', multiple: true },
     regular: { type: 'string', multiple: true },
     probe: { type: 'string', multiple: true, default: [] },
@@ -51,13 +57,21 @@ const { values: args } = parseArgs({
 });
 if (args.help) {
   console.log(
-    'node /path/to/run.mjs [--workspace <Nx root>] [--since <date>] [--targets test,lint] [--out <dir>] [--ignore-target <glob>] [--ignore-project <glob>] [--ignore-path <glob>] [--assume-outputs-change] [--atomized project:target] [--regular project:target] [--probe <path>] [--graph <Nx JSON> --file-map <Nx file map>] [--pr-base <branch> | --github-workflow <ci.yml> | --pr-runs <pipeline JSON> | --ci <task samples JSON>] [--timings <task duration map JSON>]'
+    'node /path/to/run.mjs [--workspace <Nx root>] [--since <date>] [--targets test,lint] [--out <dir>] [--ignore-target <glob>] [--ignore-project <glob>] [--ignore-path <glob>] [--assume-outputs-change] [--atomized project:target] [--regular project:target] [--e2e-server-inputs <JSON>] [--probe <path>] [--graph <Nx JSON> --file-map <Nx file map>] [--pr-base <branch> | --github-workflow <ci.yml> | --pr-runs <pipeline JSON> | --ci <task samples JSON>] [--timings <task duration map JSON>]'
   );
   process.exit(0);
 }
 // Resolve explicit paths from the caller, then load Nx and TypeScript from the selected workspace.
 if (args.workspace) {
-  for (const key of ['out', 'graph', 'file-map', 'ci', 'pr-runs', 'timings'])
+  for (const key of [
+    'out',
+    'graph',
+    'file-map',
+    'ci',
+    'pr-runs',
+    'timings',
+    'e2e-server-inputs',
+  ])
     if (args[key]) args[key] = path.resolve(args[key]);
   process.chdir(args.workspace);
 }
@@ -177,6 +191,8 @@ const unresolved = new Set();
 const snapshot = sourceTree(head, ws.roots);
 const imports = importGraphs(snapshot, ws, unresolved);
 const suites = findSuites(nxGraph, ws, snapshot.files, args, warnings);
+if (args['e2e-server-inputs'])
+  mapServerInputs(suites, json(args['e2e-server-inputs']), ws, snapshot.files);
 const shardIds = new Set(suites.flatMap((s) => s.shards.map((t) => t.id)));
 const regularTargets = new Map(
   [...ws.targets].filter(([id]) => !shardIds.has(id))
@@ -226,15 +242,17 @@ const sorted = (map) =>
 function add(map, name, row) {
   map.set(name, { name, ...sum([map.get(name) ?? totals(0, 0, 0), row]) });
 }
-function replay(files, record = false, run) {
-  const simulated = affectedTasks(files, propagate);
+function replay(files, scope, run) {
+  const { projectShards, ...simulated } = affectedTasks(files, propagate);
   restrictRun(simulated, run, regularTargets);
   const { candidates, projectBased, fileBased } = simulated;
-  if (record && run?.allowed)
+  if (scope === 'commit' && run?.allowed)
     for (const id of run.allowed)
       if (regularTargets.has(id)) candidates.add(id);
   const result = totals(candidates.size, projectBased.size, fileBased.size);
-  if (!record) return result;
+  if (scope === 'library') return result;
+  const atomized = atomizedRuns(suites, ws, imports, files, run, projectShards);
+  if (scope === 'probe') return { ...result, atomized };
   const byTargetForCommit = {};
   for (const [name, ids] of Map.groupBy(candidates, (id) =>
     ws.targets.get(id)
@@ -250,6 +268,7 @@ function replay(files, record = false, run) {
   return {
     ...withSkips(result, regularTargets.size),
     byTarget: byTargetForCommit,
+    atomized,
     candidates: [...candidates].sort(),
     savedTasks: [...projectBased.difference(fileBased)].sort(),
     remainingTasks: [...fileBased].sort(),
@@ -267,7 +286,7 @@ for (const run of commits) {
   const { files, unmatched } = paths.get(run);
   for (const [name, subset] of Map.groupBy(files, ws.owner)) {
     if (ws.projects.get(name)?.isLibrary)
-      add(byLibrary, name, replay(subset, false, run));
+      add(byLibrary, name, replay(subset, 'library', run));
   }
   rows.push({
     sha,
@@ -278,8 +297,7 @@ for (const run of commits) {
     ...(run.pr
       ? { pr: run.pr, runId: run.runId, baseSha: run.parent, retry: run.retry }
       : {}),
-    ...replay(files, true, run),
-    atomized: atomizedRuns(suites, ws, imports, files, run),
+    ...replay(files, 'commit', run),
     files: changed,
     unmatched,
     ignoredBarrels: files.filter((f) => imports.barrels.has(f)),
@@ -299,8 +317,7 @@ const probes = args.probe.map((file) => {
   return {
     file,
     ignoredBarrel: imports.barrels.has(file),
-    ...replay([file]),
-    atomized: atomizedRuns(suites, ws, imports, [file]),
+    ...replay([file], 'probe'),
   };
 });
 for (const [name, count] of taskCounts) {

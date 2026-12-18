@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { workspace } from './model.mjs';
 import { taskIndex } from './task-index.mjs';
 
-function fixture() {
+function fixture(split = []) {
   const projectFileMap = {
     ui: ['button.ts', 'other.ts', 'helper.spec.ts', 'index.ts'],
     app: ['main.ts'],
@@ -67,9 +67,25 @@ function fixture() {
     { direct, barrels: new Set(['ui/index.ts']), fallback: new Map() },
     files,
     files,
-    ws.targets
+    new Set([...ws.targets.keys()].filter((id) => !split.includes(id)))
   );
 }
+test('index split project inputs separately without charging them as regular tasks', () => {
+  const replay = fixture(['app:test', 'app:lint']);
+  const result = replay(['ui/other.ts']);
+  assert.deepEqual(result.projectShards, new Set(['app:test']));
+  assert.deepEqual(result.projectBased, new Set(['ui:build', 'app:build']));
+  assert.deepEqual(result.fileBased, new Set(['ui:build']));
+  assert.deepEqual(
+    replay(['global.json']).projectShards,
+    new Set(['app:lint'])
+  );
+  assert.deepEqual(
+    replay(['app/main.ts']).projectShards,
+    new Set(['app:lint', 'app:test'])
+  );
+  assert.deepEqual(replay(['ui/index.ts']).projectShards, new Set());
+});
 test('dependency inputs select specific tasks and trace imports through a shared library', () => {
   const replay = fixture();
   assert.deepEqual(replay(['ui/other.ts']).fileBased, new Set(['ui:build']));

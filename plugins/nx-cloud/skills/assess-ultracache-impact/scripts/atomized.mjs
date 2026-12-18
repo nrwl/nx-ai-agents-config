@@ -125,9 +125,55 @@ export function findSuites(plan, ws, files, options, warnings) {
   return [...suites.values()];
 }
 
+// HTTP calls have no static import edge to the server code they exercise.
+// Only replace a server edge when the caller supplies roots for that pair.
+export function mapServerInputs(suites, inputs, ws, files) {
+  const entries = (value, name) => {
+    if (
+      !value ||
+      typeof value !== 'object' ||
+      Array.isArray(value) ||
+      !Object.keys(value).length
+    )
+      throw new Error('Expected a nonempty object for ' + name);
+    return Object.entries(value);
+  };
+  const shards = new Map(suites.flatMap((s) => s.shards.map((t) => [t.id, t])));
+  for (const [id, servers] of entries(inputs, '--e2e-server-inputs')) {
+    const shard = shards.get(id);
+    if (!shard)
+      throw new Error('Unknown split task in --e2e-server-inputs: ' + id);
+    for (const [server, roots] of entries(servers, id)) {
+      if (!shard.servers.includes(server))
+        throw new Error('Unknown or excluded server ' + server + ' for ' + id);
+      if (!Array.isArray(roots) || !roots.length)
+        throw new Error(
+          'Expected server input files for ' + id + ' and ' + server
+        );
+      for (const file of roots) {
+        const info = ws.info(file);
+        if (
+          !files.has(file) ||
+          !info?.prod ||
+          (info.project !== server && !ws.consumers(info.project).has(server))
+        )
+          throw new Error(
+            'Invalid server input ' +
+              JSON.stringify(file) +
+              ' for ' +
+              id +
+              ' and ' +
+              server
+          );
+      }
+    }
+    shard.serverInputs = Object.assign(Object.create(null), servers);
+  }
+}
+
 // Use the test module as the root for each shard. Test helpers and fixtures
 // can themselves import changed files, even though they are not production.
-export function atomizedRuns(suites, ws, graph, changed, run) {
+export function atomizedRuns(suites, ws, graph, changed, run, projectShards) {
   if (!suites.length) return [];
   const seeds = changed.filter(
     (f) => !graph.barrels.has(f) && !ws.ignoredProjects.has(ws.owner(f))
@@ -135,12 +181,16 @@ export function atomizedRuns(suites, ws, graph, changed, run) {
   const shared = ws.sharedTasks(seeds);
   const reached = new Set(seeds),
     servers = new Set(),
+    untraced = new Set(),
     configs = new Set();
   for (const file of seeds) {
     const info = ws.info(file);
     if (info?.prod) {
-      servers.add(info.project);
-      for (const p of ws.consumers(info.project)) servers.add(p);
+      for (const p of [info.project, ...ws.consumers(info.project)]) {
+        servers.add(p);
+        // Assets and configuration may be loaded without an import.
+        if (!graph.isSource(file)) untraced.add(p);
+      }
     }
   }
   for (const file of reached) {
@@ -159,24 +209,31 @@ export function atomizedRuns(suites, ws, graph, changed, run) {
   }
   const runs = [];
   for (const suite of suites) {
-    const ids = suite.shards
-      .filter((s) => !run?.allowed || run.allowed.has(s.id))
-      .filter(
-        (s) =>
-          run?.retryMisses?.has(s.id) ||
-          reached.has(s.file) ||
-          configs.has(suite.project) ||
-          shared.has(s.id) ||
-          s.servers.some((p) => servers.has(p))
+    let projectMiss = false;
+    const fileBasedTasks = [];
+    for (const s of suite.shards) {
+      if (run?.allowed && !run.allowed.has(s.id)) continue;
+      const affected = s.servers.filter((p) => servers.has(p));
+      if (projectShards?.has(s.id) || affected.length) projectMiss = true;
+      if (
+        run?.retryMisses?.has(s.id) ||
+        reached.has(s.file) ||
+        configs.has(suite.project) ||
+        shared.has(s.id) ||
+        affected.some((p) => {
+          const roots = s.serverInputs?.[p];
+          return !roots || untraced.has(p) || roots.some((f) => reached.has(f));
+        })
       )
-      .map((s) => s.id);
-    if (ids.length) runs.push({ name: suite.name, fileBasedTasks: ids });
+        fileBasedTasks.push(s.id);
+    }
+    if (projectMiss || fileBasedTasks.length)
+      runs.push({ name: suite.name, fileBasedTasks });
   }
   return runs;
 }
 
-// A warm suite with zero misses costs zero in both scenarios. Trigger each
-// project, parent target and configuration independently on each commit.
+// Each entry represents one full baseline suite, even when every file hits.
 export function suiteResults(suites, rows, durations) {
   if (!suites.length) return;
   const pct = (a, b) => (a ? Number(((100 * (a - b)) / a).toFixed(2)) : null);
@@ -212,8 +269,16 @@ export function suiteResults(suites, rows, durations) {
   });
   const sum = (k) =>
     results.reduce((n, s) => n + (s.allOrNothing ? s[k] : 0), 0);
+  const shards = suites.flatMap((s) => s.shards);
   return {
     suites: results,
+    serverInputs: {
+      mapped: shards.reduce(
+        (n, s) => n + Object.keys(s.serverInputs ?? {}).length,
+        0
+      ),
+      total: shards.reduce((n, s) => n + (s.servers?.length ?? 0), 0),
+    },
     total: compare(
       sum('allOrNothing'),
       sum('fileBased'),

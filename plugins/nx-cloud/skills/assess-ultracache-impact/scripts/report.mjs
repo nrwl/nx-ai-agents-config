@@ -239,7 +239,19 @@ function atomizedTable(a) {
         ' |'
     ),
     '',
-    'Each suite runs in full if any of its shards would miss on that change. Otherwise both modes skip it. File-based mode follows the imports of each spec. Runs count individual shards.',
+    'The project baseline counts the full affected suite once per change, even when every file hits. File-based mode follows each spec and its imports. Runs count individual shards.',
+    ...(a.serverInputs?.total
+      ? [
+          'The replay uses supplied file mappings for ' +
+            a.serverInputs.mapped +
+            ' of ' +
+            a.serverInputs.total +
+            ' test and server pairs. Unmapped pairs use project dependencies.' +
+            (a.serverInputs.mapped
+              ? ' Incomplete mappings can overstate savings.'
+              : ''),
+        ]
+      : []),
     ...(timed
       ? [
           'Hours use mean successful miss durations per shard and appear only with complete coverage.',

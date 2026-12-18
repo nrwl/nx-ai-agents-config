@@ -25,6 +25,22 @@ From elsewhere, add `--workspace /path/to/repo`. File and output paths are relat
 
 The default replay compares every commit reachable from `HEAD` in the window with its first parent. Override the window with `--since <date>` and discovery with `--targets <comma-separated-list>` including suite parents. A saved `--graph <json>` with matching `--file-map <json>` replaces `--targets`.
 
+### E2E server inputs
+
+An HTTP request does not establish a source import. Look for reliable per-spec coverage, route manifests or explicit test dependencies. When available, pass `--e2e-server-inputs <file.json>`. Map exact shard IDs to server project names and the production files each test exercises. Use workspace-relative paths at HEAD and include shared server inputs such as authentication and startup code.
+
+```json
+{
+  "store-e2e:e2e-ci--checkout.spec.ts": {
+    "store": ["libs/checkout/src/submit.ts", "libs/auth/src/session.ts"]
+  }
+}
+```
+
+The replay follows imports from those files. Verify that each list covers the full test and server pair. Missing inputs can overstate savings. Omit uncertain pairs to retain project-wide server invalidation. The replay still checks shared inputs, suite configuration, fixtures and other servers. Respect `inputs: false` and `ignore-server-inputs`. The mapping changes only the estimate.
+
+Report the mapped and total pairs in `summary.atomized.serverInputs` and explain where the mapping came from. If the user supplies an assumed rerun rate, show it separately as a scenario. Multiply the E2E baseline runs by that fraction. Apply it to baseline E2E compute only when durations are uniform or the user assumes the same fraction of compute. Keep regular targets and other suites unchanged.
+
 ### User-selected exclusions
 
 No ignore patterns apply by default. Use only exclusions the user requests. Quote each glob and repeat flags for multiple patterns.
@@ -78,7 +94,7 @@ Use `summary.top.targets` (up to five) and their subtotal `summary.top.total`. S
 
 Use `summary.atomized.suites` and `summary.atomized.total`. Show shard execution counts (`allOrNothing`, `fileBased`). Add hours only with full timing coverage for that row or total (`allOrNothingMs` and `fileBasedMs` divided by 3,600,000).
 
-Per project, parent, configuration and replayed change, any file-based shard miss triggers the full suite exactly once in the baseline. File-based atomized runs only missed shards. Zero misses means zero executions in both modes.
+Count the full suite once per affected project, parent, configuration and change. Project inputs can invalidate a suite even when no individual file misses. A baseline-only entry in `rows[].atomized` has an empty `fileBasedTasks` array. File-based compute includes only missed shards.
 
 ### Coverage
 
