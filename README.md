@@ -8,14 +8,13 @@
 <h1 align="center">Nx AI Agent Skills</h1>
 
 <p align="center">
-  Official AI agent configuration artifacts for <a href="https://nx.dev">Nx</a>. Skills, subagents, and commands that enhance AI coding assistants with Nx-specific capabilities.
+  The Nx and Nx Cloud plugins for coding agents: skills and MCP servers that make your agent effective in an <a href="https://nx.dev">Nx</a> workspace.
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Claude_Code-555?logo=anthropic&logoColor=white&style=flat" alt="Claude Code">
+  <img src="https://img.shields.io/badge/Codex-555?logo=openai&logoColor=white&style=flat" alt="Codex">
   <img src="https://img.shields.io/badge/Cursor-555?logo=cursor&logoColor=white&style=flat" alt="Cursor">
-  <img src="https://img.shields.io/badge/GitHub_Copilot-555?logo=github&logoColor=white&style=flat" alt="GitHub Copilot">
-  <img src="https://img.shields.io/badge/Gemini-555?logo=google&logoColor=white&style=flat" alt="Gemini">
   <img src="https://img.shields.io/badge/OpenCode-555?logo=terminal&logoColor=white&style=flat" alt="OpenCode">
   <br>
   <img src="https://img.shields.io/github/license/nrwl/nx-ai-agents-config" alt="License">
@@ -29,19 +28,19 @@
 
 ## Getting Started
 
-The easiest way to add these AI agent configurations to your Nx workspace is by running:
+Run this in your Nx workspace:
 
 ```sh
 nx configure-ai-agents
 ```
 
-This will set up the appropriate configuration files for your preferred AI tools.
+It sets up the **nx** plugin (workspace skills and the nx MCP server) for Claude Code, Codex and OpenCode, and the **nx-cloud** plugin (CI monitoring, CI failure review, cache investigation, CI optimization, the Nx Cloud API and the hosted Nx Cloud MCP server) when the workspace is connected to Nx Cloud. It writes the workspace's agent config and, for Claude Code and Codex, installs the plugins for your user.
 
-### Preview: the nx and nx-cloud plugins
+`nx-cloud agents` installs the nx-cloud plugin for your user, outside any workspace.
 
-`plugins/` holds two plugins that work across coding agents without any per-agent build: **nx** (workspace skills and the nx MCP server) and **nx-cloud** (CI monitoring, CI failure review, cache investigation, CI optimization, the Nx Cloud API, and the hosted Nx Cloud MCP server). They are not yet what `nx configure-ai-agents` installs.
+### Installing by hand
 
-**Claude Code**: the marketplace is a single file, so add it by URL and enable the plugins in `.claude/settings.json`. Disable the current `nx@nx-claude-plugins` plugin in the same file, since both are named `nx`:
+**Claude Code**: declare the marketplace and enable the plugins in the workspace's `.claude/settings.json`:
 
 ```json
 {
@@ -55,15 +54,22 @@ This will set up the appropriate configuration files for your preferred AI tools
   },
   "enabledPlugins": {
     "nx@nx-plugins": true,
-    "nx-cloud@nx-plugins": true,
-    "nx@nx-claude-plugins": false
+    "nx-cloud@nx-plugins": true
   }
 }
 ```
 
-Or for yourself only: `claude plugin marketplace add https://raw.githubusercontent.com/nrwl/nx-ai-agents-config/main/plugins/.claude-plugin/marketplace.json`, then `claude plugin install nx@nx-plugins` and `claude plugin install nx-cloud@nx-plugins`.
+A committed settings file enables the plugins but doesn't install them, so each person also installs them once:
 
-**Codex**: add the marketplace once, then install or enable the plugins:
+```sh
+claude plugin marketplace add https://raw.githubusercontent.com/nrwl/nx-ai-agents-config/main/plugins/.claude-plugin/marketplace.json
+claude plugin install nx@nx-plugins --scope user
+claude plugin install nx-cloud@nx-plugins --scope user
+```
+
+If the workspace still enables `nx@nx-claude-plugins`, the plugin older Nx versions installed, set it to `false`: both are named `nx`.
+
+**Codex**: add the marketplace once, then install the plugins:
 
 ```sh
 codex plugin marketplace add nrwl/nx-ai-agents-config
@@ -71,7 +77,7 @@ codex plugin add nx@nx-plugins
 codex plugin add nx-cloud@nx-plugins
 ```
 
-A repository can enable them for everyone who has added the marketplace in `.codex/config.toml`. Codex starts plugin MCP servers outside the workspace, so the repository also declares the nx MCP server there, which takes precedence over the plugin's copy (`nx configure-ai-agents` already writes this entry):
+In the workspace's `.codex/config.toml`, enable them and declare the nx MCP server. Codex starts plugin MCP servers outside the workspace, and this entry replaces the plugin's copy:
 
 ```toml
 [plugins."nx@nx-plugins"]
@@ -82,12 +88,25 @@ enabled = true
 
 [mcp_servers.nx-mcp]
 command = "npx"
-args = ["nx-mcp@latest", "--minimal"]
+args = ["nx", "mcp"]
 ```
 
-**Cursor**: load the plugins from a checkout of this repository with `cursor-agent --plugin-dir <checkout>/plugins/nx --plugin-dir <checkout>/plugins/nx-cloud`.
+**OpenCode** (2.x): enable them in the workspace's `opencode.jsonc`. OpenCode installs them from git for everyone who opens the workspace:
 
-#### Pointing the Nx Cloud MCP server at another host
+```jsonc
+{
+  "plugins": [
+    "github:nrwl/nx-ai-agents-config#main::path:plugins/nx",
+    "github:nrwl/nx-ai-agents-config#main::path:plugins/nx-cloud"
+  ]
+}
+```
+
+**Cursor**: add this repository as a plugin marketplace, then install the plugins from Cursor's marketplace panel: `cursor-agent plugin marketplace add https://github.com/nrwl/nx-ai-agents-config`. A team admin can import it as a team marketplace instead. To try a checkout, run `cursor-agent --plugin-dir <checkout>/plugins/nx --plugin-dir <checkout>/plugins/nx-cloud`.
+
+**Any agent**: `npx skills add nrwl/nx-ai-agents-config` installs the skills alone.
+
+### Pointing the Nx Cloud MCP server at another host
 
 The nx-cloud plugin connects to `https://cloud.nx.app/nx-cloud/mcp`. To use another Nx Cloud host, such as a single-tenant instance or a local server, give the agent that host's `/nx-cloud/mcp` URL:
 
@@ -99,6 +118,7 @@ The nx-cloud plugin connects to `https://cloud.nx.app/nx-cloud/mcp`. To use anot
   url = "https://snapshot.nx.app/nx-cloud/mcp"
   ```
 
+- **OpenCode**: set `NX_CLOUD_MCP_URL` in the environment OpenCode starts in.
 - **Cursor**: change the URL in `plugins/nx-cloud/mcp.json` of the checkout you load the plugin from.
 
 The server signs you in with OAuth for each host, so authenticate again after switching.
@@ -113,7 +133,7 @@ Nx AI agent skills teach your coding assistant how to work effectively in your m
 - **Workspace Understanding**: Agents explore your project graph, dependencies, and conventions before acting
 - **Intelligent Code Generation**: Scaffolds new code following your workspace's existing patterns, tags, and tooling
 - **Monorepo-Aware Skills**: A series of skills that help your agent navigate, build, and operate more efficiently in monorepo setups
-- **Multi-Agent Support**: Works across Claude Code, GitHub Copilot, Cursor, Gemini, and OpenCode
+- **Multi-Agent Support**: Works across Claude Code, Codex, Cursor, and OpenCode
 
 Read more on the [Nx blog](https://nx.dev/blog/nx-ai-agent-skills).
 
