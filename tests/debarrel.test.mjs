@@ -586,3 +586,53 @@ it('skips an incompatible baseUrl without losing valid edits in other projects',
   expect(read('apps/a/main.ts')).toContain("from '@org/ui'");
   expect(read('apps/b/main.ts')).toContain("from '@org/ui/tag'");
 });
+
+it('never emits type-only import syntax in JavaScript consumers', () => {
+  const input = "import { Button, Size } from './ui';";
+  const consumers = ['app.js', 'view.jsx', 'page.mjs', 'legacy.cjs'];
+  fixture({
+    'ui/index.ts':
+      "export { Button } from './button'; export type * from './size';",
+    'ui/button.ts': 'export const Button=1;',
+    'ui/size.ts': 'export type Size = number;',
+    'runtime.js': "import {Button} from './ui';",
+    ...Object.fromEntries(consumers.map((name) => [name, input])),
+  });
+  const result = run('--write');
+  expect(result.skipped.map((s) => s.reason)).toEqual(
+    consumers.map(() => 'type-only import in JavaScript')
+  );
+  for (const name of consumers) expect(read(name)).toBe(input);
+  expect(read('runtime.js')).toBe("import { Button } from './ui/button';");
+});
+
+it('keeps module mocks and explicit unmock calls effective across files', () => {
+  const calls = ['mock.module', 'jest.setMock', 'vi.unmock', 'jest.dontMock'];
+  const files = { 'lib/client.ts': 'export const load=1;' };
+  for (const [i, call] of calls.entries()) {
+    files['lib/api' + i + '.ts'] = "export { load } from './client';";
+    files['app' + i + '.ts'] = "import {load} from './lib/api" + i + "';";
+    files['app' + i + '.spec.ts'] = call + "('./lib/api" + i + "');";
+  }
+  fixture(files);
+  const result = run('--write');
+  expect(result.changes).toEqual([]);
+  expect(result.skipped.map((s) => s.reason)).toEqual(
+    calls.map(() => 'mocked module')
+  );
+});
+
+it('blocks deletion of paths in build arrays and URL constructors', () => {
+  fixture({
+    'lib/index.ts': "export { widget } from './widget';",
+    'lib/widget.ts': 'export const widget=1;',
+    'scripts/build.mjs': "await build({ entryPoints: ['lib/index.ts'] });",
+    'loader.ts': "const path = new URL('./lib/index.ts', import.meta.url);",
+  });
+  const r = run('--write', '--remove', 'lib/index.ts');
+  expect(r.blocked).toContain(
+    'scripts/build.mjs still references lib/index.ts'
+  );
+  expect(r.blocked).toContain('loader.ts still references lib/index.ts');
+  expect(existsSync(join(root, 'lib/index.ts'))).toBe(true);
+});

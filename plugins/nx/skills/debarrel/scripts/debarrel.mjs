@@ -97,21 +97,15 @@ function main() {
     configs
   );
   // A mock in a test can intercept an import in a completely different file.
+  // Check both the receiver (mock.module) and the method (jest.setMock).
+  const mockApi = /mock|requireActual|importActual/i;
   for (const file of readers) {
     const text = readFileSync(file, 'utf8');
-    if (
-      !/\b(mock|doMock|unstable_mockModule|requireActual|importActual)\s*\(/.test(
-        text
-      )
-    )
-      continue;
+    if (!mockApi.test(text)) continue;
     function scan(node) {
       if (
         ts.isCallExpression(node) &&
-        ts.isPropertyAccessExpression(node.expression) &&
-        /^(mock|doMock|unstable_mockModule|requireActual|importActual)$/.test(
-          node.expression.name.text
-        )
+        mockApi.test(node.expression.getText())
       ) {
         let arg = node.arguments[0];
         if (
@@ -206,6 +200,13 @@ function main() {
         const leaf = ws.origin(barrel, e.name);
         if (!leaf) {
           reason = 'ambiguous, cyclic, mocked or unresolved export ' + e.name;
+          break;
+        }
+        if (
+          /\.[cm]?jsx?$/i.test(file) &&
+          (clause.isTypeOnly || e.type || leaf.type)
+        ) {
+          reason = 'type-only import in JavaScript';
           break;
         }
         const spec = ws.direct(file, name, barrel, leaf.file, pending);

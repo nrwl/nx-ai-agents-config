@@ -34,7 +34,7 @@ Review the proposed `mappings` even for a scoped run. Check that bundlers, test 
 
 For a requested migration, rerun the reviewed command with `--write` in place of `--dry-run`. Keep unrelated edits intact. For an assessment, report the preview alone.
 
-Inspect skipped cases, including namespace imports and comments inside imports. The script protects modules referenced by literal Jest and Vitest mocks it resolves across the workspace. Check for computed mock paths and custom test resolvers. Keep public package imports when their exports do not expose the defining files.
+Inspect skipped cases, including namespace imports, comments inside imports and type-only re-exports consumed from JavaScript. The script protects modules referenced by literal mock calls it resolves across the workspace, including Jest, Vitest and Node's `mock.module`. Check for computed mock paths and custom test resolvers. Keep public package imports when their exports do not expose the defining files.
 
 Check re-exported siblings for registration, CSS, polyfills and other import-time effects. Use `--assume-side-effect-free` only for a reviewed scope where bypassing these modules preserves behavior.
 

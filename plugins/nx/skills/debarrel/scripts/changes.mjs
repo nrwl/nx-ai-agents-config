@@ -24,6 +24,9 @@ export function checkRemovals({
 }) {
   const blocked = new Set(),
     aliases = new Map();
+  const canonical = ts.sys.useCaseSensitiveFileNames
+    ? (s) => s
+    : (s) => s.toLowerCase();
   for (const file of remove) {
     const name = ws.display(file);
     if (
@@ -42,8 +45,8 @@ export function checkRemovals({
       stem,
       stem + path.extname(file).replace('ts', 'js'),
     ])
-      aliases.set(alias, file);
-    if (path.basename(stem) === 'index') aliases.set(dir, file);
+      aliases.set(canonical(alias), file);
+    if (path.basename(stem) === 'index') aliases.set(canonical(dir), file);
     if (['index', 'public-api'].includes(path.basename(stem))) {
       const base = path.basename(dir) === 'src' ? path.dirname(dir) : dir;
       if (
@@ -58,13 +61,14 @@ export function checkRemovals({
     }
   }
   function reference(file, spec, resolve = true) {
+    if (!spec || /[\0\r\n]/.test(spec)) return;
     const rel = path.resolve(path.dirname(file), spec);
     const target =
       (resolve &&
         (ws.resolve(file, spec) ??
           ws.resolve(file, spec, ts.ModuleKind.CommonJS))) ||
-      aliases.get(rel) ||
-      aliases.get(path.resolve(root, spec));
+      aliases.get(canonical(rel)) ||
+      aliases.get(canonical(path.resolve(root, spec)));
     if (remove.has(target))
       blocked.add(ws.display(file) + ' still references ' + ws.display(target));
   }
@@ -91,7 +95,7 @@ export function checkRemovals({
   for (const file of readers) {
     if (remove.has(file)) continue;
     const text = edits.get(file)?.after ?? readFileSync(file, 'utf8');
-    if (!/\.[cm]?[jt]sx?$/.test(file) || /config\.[cm]?[jt]s$/.test(file)) {
+    if (!/\.[cm]?[jt]sx?$/i.test(file)) {
       for (const [, spec] of text.matchAll(/['"]([^'"\r\n]+)['"]/g))
         reference(file, spec);
       continue;
@@ -99,18 +103,8 @@ export function checkRemovals({
     const ast = ws.parse(file, text);
     for (const ref of ast.referencedFiles) reference(file, ref.fileName);
     function check(node) {
-      if (ts.isStringLiteralLike(node)) {
-        const p = node.parent;
-        if (
-          ts.isImportDeclaration(p) ||
-          ts.isExportDeclaration(p) ||
-          ts.isModuleDeclaration(p) ||
-          ts.isExternalModuleReference(p) ||
-          ts.isLiteralTypeNode(p) ||
-          ts.isCallExpression(p)
-        )
-          reference(file, node.text);
-      }
+      // Entry points also occur in build options, arrays and new URL(...).
+      if (ts.isStringLiteralLike(node)) reference(file, node.text);
       ts.forEachChild(node, check);
     }
     check(ast);
