@@ -1,8 +1,10 @@
 import path from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { libraryPaths, readOptions } from './paths.mjs';
+import { projects } from './projects.mjs';
 
 const slash = (value) => value.split(path.sep).join('/');
+const sourceStem = (file) => file.replace(/\.[cm]?[jt]sx?$/i, '');
 const relative = (name) =>
   name === '.' ||
   name === '..' ||
@@ -11,7 +13,7 @@ const relative = (name) =>
 
 // Keep the module graph in the target repository. A plugin installation can
 // live far outside the workspace and have a different TypeScript version.
-export function workspace(ts, root, files, project, configsInRepo) {
+export function workspace(ts, root, files, project, configsInRepo, graphFile) {
   const configs = new Map(),
     modules = new Map(),
     resolutions = new Map(),
@@ -88,12 +90,24 @@ export function workspace(ts, root, files, project, configsInRepo) {
     return resolutions.get(key);
   }
   const paths = libraryPaths(ts, root, configsInRepo, display, options, mode);
-  const boundary = (file) =>
-    nearest(path.dirname(file), [
-      'package.json',
-      'project.json',
-      'ng-package.json',
-    ]);
+  const {
+    owner: boundary,
+    protectedProject,
+    isProjectRoot,
+  } = projects(ts, root, configsInRepo, graphFile);
+  function needsPublicEntry(file, barrel, target, old) {
+    const consumer = boundary(file);
+    return [barrel, target].some((f) => {
+      const dir = boundary(f);
+      return (
+        (dir !== consumer ||
+          (dir === root &&
+            !relative(old) &&
+            !file.startsWith(path.dirname(barrel) + path.sep))) &&
+        protectedProject(dir)
+      );
+    });
+  }
   function direct(file, old, barrel, target, pending) {
     if (file === target) return;
     const ext = path.extname(target);
@@ -107,9 +121,21 @@ export function workspace(ts, root, files, project, configsInRepo) {
     const stem = target.slice(0, -ext.length) + suffix;
     const rel = slash(path.relative(path.dirname(file), stem));
     const spec = relative(rel) ? rel : './' + rel;
-    if (!relative(old)) {
-      const targetProject = boundary(target);
+    const targetProject = boundary(target);
+    const guarded = needsPublicEntry(file, barrel, target, old);
+    if (guarded && boundary(barrel) !== targetProject) return;
+    if (relative(old)) {
+      // A fully specified relative source import already consumes source.
+      // Directory imports can instead select a package's compiled entry.
+      if (
+        guarded &&
+        sourceStem(path.resolve(path.dirname(file), old)) !== sourceStem(barrel)
+      )
+        return;
+    } else {
       const crossProject = boundary(file) !== targetProject;
+      if (!crossProject && !guarded && protectedProject(targetProject))
+        return resolve(file, spec) === target ? spec : undefined;
       const { opts } = options(file);
       // Prefer existing subpaths. A baseUrl alone doesn't expose a library.
       const dir = path.dirname(barrel);
@@ -122,13 +148,20 @@ export function workspace(ts, root, files, project, configsInRepo) {
       for (const candidate of candidates)
         if (
           candidate !== old &&
-          (!crossProject || paths.exposed(opts, candidate, target)) &&
+          ((!crossProject && !guarded) ||
+            paths.exposed(
+              opts,
+              candidate,
+              target,
+              guarded ? file : undefined
+            )) &&
           resolve(file, candidate) === target
         )
           return candidate;
+      if (guarded) return;
       // Some workspaces infer projects without per-library manifests.
       const inferredLibrary =
-        (!targetProject || path.dirname(targetProject) === root) &&
+        targetProject === root &&
         path.basename(dir) === 'src' &&
         !file.startsWith(dir + path.sep);
       if (
@@ -366,6 +399,8 @@ export function workspace(ts, root, files, project, configsInRepo) {
     parse,
     resolve,
     direct,
+    isProjectRoot,
+    needsPublicEntry,
     paths,
     inspect,
     safe,

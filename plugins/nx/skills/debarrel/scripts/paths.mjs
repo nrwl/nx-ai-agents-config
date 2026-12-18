@@ -125,19 +125,46 @@ export function libraryPaths(ts, root, configs, display, options, modeOf) {
     }
     return manifests.get(dir);
   }
-  function exposed(opts, spec, target) {
-    const { pkg } = manifest(target) ?? {};
-    if (pkg?.exports !== undefined)
-      return (
-        pkg.name &&
-        spec.startsWith(pkg.name + '/') &&
-        Object.keys(pkg.exports ?? {}).some((key) =>
-          matches(key, '.' + spec.slice(pkg.name.length))
-        )
+  function exposed(opts, spec, target, importer) {
+    if (!importer)
+      return Object.keys(opts.paths ?? {}).some((pattern) =>
+        matches(pattern, spec)
       );
-    return Object.keys(opts.paths ?? {}).some((pattern) =>
-      matches(pattern, spec)
+
+    // A source alias is insufficient for a buildable project. Require an
+    // explicit package export and resolve it again without paths or declarations.
+    const { pkg, dir } = manifest(target) ?? {};
+    if (!pkg?.name || !spec.startsWith(pkg.name + '/')) return false;
+    const kind =
+      modeOf(importer) ??
+      (opts.module === ts.ModuleKind.CommonJS
+        ? ts.ModuleKind.CommonJS
+        : ts.ModuleKind.ESNext);
+    const entry = pkg.exports?.['.' + spec.slice(pkg.name.length)];
+    const condition = kind === ts.ModuleKind.CommonJS ? 'require' : 'import';
+    const runtime =
+      typeof entry === 'string' ? entry : entry?.[condition] ?? entry?.default;
+    if (typeof runtime !== 'string' || !runtime.startsWith('./')) return false;
+    const file = path.resolve(dir, runtime);
+    if (
+      !file.startsWith(dir + path.sep) ||
+      (file !== target && !/\.[cm]?js$/.test(file))
+    )
+      return false;
+    const result = ts.resolveModuleName(
+      spec,
+      importer,
+      {
+        moduleResolution: ts.ModuleResolutionKind.NodeNext,
+        noDtsResolution: true,
+        allowJs: true,
+      },
+      ts.sys,
+      undefined,
+      undefined,
+      kind
     );
+    return native(result.resolvedModule?.resolvedFileName) === file;
   }
 
   // An existing public subpath may have a shorter name than the source path,

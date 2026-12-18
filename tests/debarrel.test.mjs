@@ -636,3 +636,167 @@ it('blocks deletion of paths in build arrays and URL constructors', () => {
   expect(r.blocked).toContain('loader.ts still references lib/index.ts');
   expect(existsSync(join(root, 'lib/index.ts'))).toBe(true);
 });
+
+function buildableFixture(files = {}, paths = {}) {
+  const mapping = { '@org/ui': ['./libs/ui/src/index.ts'], ...paths };
+  fixture({
+    'tsconfig.json': JSON.stringify({
+      compilerOptions: {
+        module: 'esnext',
+        moduleResolution: 'bundler',
+        paths: mapping,
+      },
+    }),
+    'apps/shop/project.json': '{}',
+    'apps/shop/main.mjs':
+      "import {button} from '@org/ui'; console.log(String(button()));",
+    'libs/cart/project.json': '{}',
+    'libs/cart/use.ts': "import {button} from '@org/ui';",
+    'libs/ui/project.json': '{"targets":{"build":{"executor":"@nx/js:tsc"}}}',
+    'libs/ui/src/index.ts': "export {button} from './button';",
+    'libs/ui/src/button.ts': 'export const button = () => 42;',
+    'libs/ui/src/inside.ts': "import {button} from './index';",
+    ...files,
+  });
+}
+
+it('keeps buildable aliases intact while rewriting internal imports', () => {
+  buildableFixture();
+  const config = read('tsconfig.json');
+  const r = run('--write', '--assume-side-effect-free');
+  expect(r.mappings).toEqual([]);
+  expect(r.skipped).toHaveLength(2);
+  expect(r.skipped[0].reason).toMatch(/public subpath/);
+  expect(read('apps/shop/main.mjs')).toContain("from '@org/ui'");
+  expect(read('libs/cart/use.ts')).toContain("from '@org/ui'");
+  expect(read('libs/ui/src/inside.ts')).toContain("from './button'");
+  expect(read('tsconfig.json')).toBe(config);
+  expect(
+    run('--remove', 'libs/ui/src/index.ts').blocked.length
+  ).toBeGreaterThan(0);
+});
+
+it.each([
+  [
+    'project.json',
+    'libs/ui/project.json',
+    '{"targets":{"build":{"command":"bundle"}}}',
+  ],
+  [
+    'npm build script',
+    'libs/ui/package.json',
+    '{"scripts":{"build":"bundle"}}',
+  ],
+  ['npm main', 'libs/ui/package.json', '{"main":"./dist/index.js"}'],
+  [
+    'package Nx target',
+    'libs/ui/package.json',
+    '{"nx":{"targets":{"build":{}}}}',
+  ],
+  ['ng-packagr', 'libs/ui/ng-package.json', '{}'],
+  [
+    'legacy Angular target',
+    'angular.json',
+    '{"projects":{"ui":{"root":"libs/ui","architect":{"build":{}}}}}',
+  ],
+])(
+  'does not trust a source wildcard for a library with %s',
+  (_, config, text) => {
+    buildableFixture(
+      { 'libs/ui/project.json': '{}', [config]: text },
+      { '@org/ui/*': ['./libs/ui/src/*'] }
+    );
+    const result = run('--write', 'apps/shop', 'libs/cart');
+    expect(result.changes).toEqual([]);
+    expect(result.mappings).toEqual([]);
+    expect(result.skipped).toHaveLength(2);
+  }
+);
+
+it('checks inferred Nx targets and defaults to keeping uncertain library imports', () => {
+  const graph = (targets) =>
+    JSON.stringify({
+      graph: { nodes: { ui: { data: { root: 'libs/ui', targets } } } },
+    });
+  buildableFixture({
+    'libs/ui/project.json': '{}',
+    'nx.json': '{"plugins":["@nx/js/typescript"]}',
+    'buildable.json': graph({ build: {} }),
+    'source.json': graph({ test: {} }),
+  });
+  expect(run('apps/shop').changes).toEqual([]);
+  expect(run('--nx-graph', 'buildable.json', 'apps/shop').changes).toEqual([]);
+  const src = run('--nx-graph', 'source.json', 'apps/shop');
+  expect(src.changes).toHaveLength(1);
+  expect(src.mappings).toHaveLength(1);
+});
+
+it('checks a built secondary export with Node independently of TypeScript aliases', () => {
+  const pkg = {
+    name: '@org/ui',
+    type: 'module',
+    exports: { '.': './dist/index.mjs', './button': './dist/button.mjs' },
+  };
+  buildableFixture(
+    {
+      '.gitignore': 'node_modules/\ndist/\n',
+      'libs/ui/package.json': JSON.stringify(pkg),
+      'libs/ui/dist/index.mjs': 'export const button=()=>42;',
+    },
+    { '@org/ui/button': ['./libs/ui/src/button.ts'] }
+  );
+  mkdirSync(join(root, 'node_modules/@org'), { recursive: true });
+  symlinkSync(
+    join(root, 'libs/ui'),
+    join(root, 'node_modules/@org/ui'),
+    'junction'
+  );
+  const runBuilt = () =>
+    execFileSync(process.execPath, ['apps/shop/main.mjs'], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+  expect(runBuilt()).toBe('42\n');
+  expect(run('--write', 'apps/shop').changes).toEqual([]);
+  expect(runBuilt()).toBe('42\n');
+  writeFileSync(
+    join(root, 'libs/ui/dist/button.mjs'),
+    'export const button=()=>42;'
+  );
+  const result = run('--write', 'apps/shop');
+  expect(result.mappings).toEqual([]);
+  expect(read('apps/shop/main.mjs')).toContain("from '@org/ui/button'");
+  expect(runBuilt()).toBe('42\n');
+  expect(read('libs/ui/package.json')).toBe(JSON.stringify(pkg));
+});
+
+it('distinguishes explicit source paths from directory imports across a build boundary', () => {
+  buildableFixture({
+    'libs/cart/use.ts': [
+      "import { button as a } from '../ui/src/index';",
+      "import { button as b } from '../ui/src/index.js';",
+      "import { button as c } from '../ui/src/index.ts';",
+      "import { button as d } from '../ui/src';",
+    ].join('\n'),
+  });
+  const result = run('--write', 'libs/cart');
+  expect(result.mappings).toEqual([]);
+  expect(read('libs/cart/use.ts')).toBe(
+    [
+      "import { button as a } from '../ui/src/button';",
+      "import { button as b } from '../ui/src/button.js';",
+      "import { button as c } from '../ui/src/button.ts';",
+      "import { button as d } from '../ui/src';",
+    ].join('\n')
+  );
+});
+
+it('does not create a private source path through a local re-export of a built dependency', () => {
+  buildableFixture({
+    'libs/cart/public.ts': "export {button} from '@org/ui';",
+    'libs/cart/use.ts': "import {button} from './public';",
+  });
+  const r = run('--write', 'libs/cart');
+  expect(r.changes).toEqual([]);
+  expect(read('libs/cart/use.ts')).toContain("from './public'");
+});

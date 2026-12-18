@@ -11,6 +11,7 @@ const { values: args, positionals } = parseArgs({
   options: {
     root: { type: 'string' },
     project: { type: 'string' },
+    'nx-graph': { type: 'string' },
     write: { type: 'boolean' },
     'dry-run': { type: 'boolean' },
     json: { type: 'boolean' },
@@ -21,7 +22,7 @@ const { values: args, positionals } = parseArgs({
 });
 if (args.help) {
   console.log(
-    'node debarrel.mjs [--root dir] [--project tsconfig.json] [--dry-run | --write] [--remove path] [--assume-side-effect-free] [--json] [file-or-dir ...]'
+    'node debarrel.mjs [--root dir] [--project tsconfig.json] [--nx-graph graph.json] [--dry-run | --write] [--remove path] [--assume-side-effect-free] [--json] [file-or-dir ...]'
   );
   process.exit(0);
 }
@@ -94,7 +95,8 @@ function main() {
     root,
     files,
     args.project && path.resolve(root, args.project),
-    configs
+    configs,
+    args['nx-graph'] && path.resolve(root, args['nx-graph'])
   );
   // A mock in a test can intercept an import in a completely different file.
   // Check both the receiver (mock.module) and the method (jest.setMock).
@@ -215,7 +217,10 @@ function main() {
           !ts.isIdentifierText(leaf.name, ts.ScriptTarget.Latest) ||
           /['"\\\r\n]/.test(spec)
         ) {
-          reason = 'no verified direct path to ' + ws.display(leaf.file);
+          reason = ws.needsPublicEntry(file, barrel, leaf.file, name)
+            ? 'no verified public subpath for buildable or packaged library ' +
+              name
+            : 'no verified direct path to ' + ws.display(leaf.file);
           break;
         }
         if (!groups.has(spec)) groups.set(spec, []);

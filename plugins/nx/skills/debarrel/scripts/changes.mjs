@@ -49,14 +49,7 @@ export function checkRemovals({
     if (path.basename(stem) === 'index') aliases.set(canonical(dir), file);
     if (['index', 'public-api'].includes(path.basename(stem))) {
       const base = path.basename(dir) === 'src' ? path.dirname(dir) : dir;
-      if (
-        base === root ||
-        [base, dir].some((d) =>
-          ['package.json', 'project.json', 'ng-package.json'].some((f) =>
-            existsSync(path.join(d, f))
-          )
-        )
-      )
+      if (ws.isProjectRoot(base) || ws.isProjectRoot(dir))
         blocked.add(name + ' may be a public entry point');
     }
   }
