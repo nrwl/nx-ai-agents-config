@@ -296,5 +296,11 @@ export function importGraphs(
       if (!resolved.get(file)?.has(dep)) link(fallback, dep, file);
     }
   }
-  return { direct, barrels, fallback, outsideGraph };
+  return {
+    direct,
+    barrels,
+    fallback,
+    outsideGraph,
+    isSource: (file) => modules.has(file),
+  };
 }

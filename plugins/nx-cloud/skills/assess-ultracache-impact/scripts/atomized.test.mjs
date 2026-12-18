@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { atomizedRuns, findSuites, suiteResults } from './atomized.mjs';
+import {
+  atomizedRuns,
+  findSuites,
+  mapServerInputs,
+  suiteResults,
+} from './atomized.mjs';
 import { report, topTargets, totals, withSkips } from './report.mjs';
 
 function fixture() {
@@ -49,6 +54,7 @@ function fixture() {
   };
   const files = new Set(['tests/a.spec.ts', 'tests/b.spec.ts']);
   const graph = {
+    isSource: (file) => file.endsWith('.ts'),
     direct: new Map([
       ['lib/button.ts', ['tests/helper.ts']],
       ['tests/helper.ts', ['tests/a.spec.ts']],
@@ -100,7 +106,118 @@ test('per-spec traversal follows helpers, deduplicates changes and respects serv
   assert.equal(ids('nx.json').length, 2);
   assert.equal(ids('lib/button.ts', 'tests/b.spec.ts').length, 2);
 });
-test('a whole suite is charged only for commits where at least one of its own shards runs', () => {
+test('server roots narrow only mapped pairs and follow imports across libraries', () => {
+  const { ws, plan, files, graph, targets } = fixture();
+  delete targets['checks--a.spec.ts'].metadata.testFileDirectives[
+    'ignore-server-inputs'
+  ];
+  ws.consumers = (p) => new Set(p === 'lib' ? ['app'] : []);
+  files.add('app/checkout.ts');
+  files.add('lib/list.ts');
+  graph.direct.set('lib/price.ts', ['app/checkout.ts']);
+  const suites = findSuites(plan, ws, files, {}, []);
+  const [a, b] = suites[0].shards.map((t) => t.id);
+  const run = (...paths) => atomizedRuns(suites, ws, graph, paths);
+  const tasks = (...paths) => run(...paths)[0].fileBasedTasks;
+  assert.deepEqual(tasks('lib/price.ts'), [a, b]);
+  mapServerInputs(suites, { [a]: { app: ['app/checkout.ts'] } }, ws, files);
+  assert.deepEqual(tasks('lib/list.ts'), [b]);
+  mapServerInputs(suites, { [b]: { app: ['lib/list.ts'] } }, ws, files);
+  assert.deepEqual(tasks('lib/price.ts'), [a]);
+  assert.deepEqual(tasks('lib/list.ts'), [b]);
+  assert.deepEqual(tasks('lib/price.ts', 'tests/b.spec.ts'), [a, b]);
+  assert.deepEqual(tasks('lib/other.ts', 'tests/helper.ts'), [a]);
+  assert.deepEqual(tasks('app/package.json'), [a, b]);
+  assert.deepEqual(tasks('nx.json'), [a, b]);
+  const atomized = run('lib/other.ts');
+  assert.deepEqual(atomized, [{ name: 'tests:checks', fileBasedTasks: [] }]);
+  const stats = suiteResults(
+    suites,
+    [{ atomized }],
+    new Map([
+      [a, 100],
+      [b, 200],
+    ])
+  );
+  assert.deepEqual(stats.serverInputs, { mapped: 2, total: 2 });
+  assert.equal(stats.total.allOrNothingMs, 300);
+  assert.equal(stats.total.fileBasedMs, 0);
+  assert.equal(stats.total.lessComputePct, 100);
+  assert.deepEqual(run('unrelated/foo.ts'), []);
+});
+test('a mapping for one server leaves other servers and explicit exclusions intact', () => {
+  const { ws, plan, files, graph, targets } = fixture();
+  ws.projects = new Set(['app', 'api', 'other']);
+  targets['checks--b.spec.ts'].dependsOn = [
+    { projects: ['api'], target: 'serve' },
+    { projects: ['other'], target: 'build', inputs: false },
+  ];
+  files.add('app/cart.ts');
+  const suites = findSuites(plan, ws, files, {}, []);
+  const id = suites[0].shards[1].id;
+  mapServerInputs(suites, { [id]: { app: ['app/cart.ts'] } }, ws, files);
+  const run = (...paths) => atomizedRuns(suites, ws, graph, paths);
+  assert.deepEqual(run('app/list.ts')[0].fileBasedTasks, []);
+  assert.deepEqual(run('app/list.ts', 'api/main.ts')[0].fileBasedTasks, [id]);
+  assert.deepEqual(run('other/main.ts'), []);
+  const stats = suiteResults(
+    suites,
+    [{ atomized: run('app/list.ts') }],
+    new Map()
+  );
+  assert.equal(stats.total.allOrNothingMs, undefined);
+  assert.deepEqual(stats.serverInputs, { mapped: 1, total: 2 });
+  const text = report({
+    targets: [],
+    warnings: [],
+    head: 'abcd',
+    selection: { names: [] },
+    probes: [],
+    atomized: stats,
+  });
+  assert.match(text, /1 of 2 test and server pairs/);
+  assert.match(text, /even when every file hits/);
+});
+test('project input misses survive zero file misses and respect scheduled tasks and retries', () => {
+  const { ws, plan, files, graph } = fixture();
+  const suites = findSuites(plan, ws, files, {}, []);
+  const [a, b] = suites[0].shards.map((t) => t.id);
+  const run = (allowed, retryMisses) =>
+    atomizedRuns(suites, ws, graph, [], { allowed, retryMisses }, new Set([a]));
+  assert.deepEqual(run(new Set([a])), [
+    { name: 'tests:checks', fileBasedTasks: [] },
+  ]);
+  assert.deepEqual(run(new Set([b])), []);
+  assert.deepEqual(run(new Set([b]), new Set([a, b])), [
+    { name: 'tests:checks', fileBasedTasks: [b] },
+  ]);
+});
+test('reject stale, empty, unrelated and excluded server inputs', () => {
+  const { ws, plan, files } = fixture();
+  const suites = findSuites(plan, ws, files, {}, []);
+  const [ignored, b] = suites[0].shards.map((t) => t.id);
+  files.add('other/file.ts');
+  ws.consumers = () => new Set();
+  const parse = (inputs) => mapServerInputs(suites, inputs, ws, files);
+  assert.throws(
+    () => parse({ typo: { app: ['other/file.ts'] } }),
+    /Unknown split task/
+  );
+  assert.throws(
+    () => parse({ [ignored]: { app: ['app/x.ts'] } }),
+    /excluded server/
+  );
+  assert.throws(
+    () => parse({ [b]: { app: [] } }),
+    /Expected server input files/
+  );
+  for (const file of ['app/missing.ts', 'other/file.ts', 'tests/a.spec.ts'])
+    assert.throws(
+      () => parse({ [b]: { app: [file] } }),
+      /Invalid server input/
+    );
+});
+test('charge only the suites with baseline entries and count their selected shards', () => {
   const suites = [
     { name: 'one', shards: [{ id: 'a' }, { id: 'b' }] },
     { name: 'two', shards: [{ id: 'c' }] },

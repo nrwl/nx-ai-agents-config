@@ -23,11 +23,10 @@ export function taskIndex(plan, ws, graph, files, changed, regular) {
     if (ws.info(f) && eligible(f)) link(owned, ws.owner(f), f);
   for (const f of changed) {
     if (!eligible(f)) continue;
-    for (const id of ws.sharedTasks([f]))
-      if (regular.has(id)) {
-        link(broad, f, id);
-        link(fine, f, id);
-      }
+    for (const id of ws.sharedTasks([f])) {
+      link(broad, f, id);
+      if (regular.has(id)) link(fine, f, id);
+    }
     if (ws.info(f)) link(byProject, ws.owner(f), f);
   }
   const parents = new Map();
@@ -47,7 +46,9 @@ export function taskIndex(plan, ws, graph, files, changed, regular) {
   for (const [name, p] of ws.projects)
     for (const t of p.tasks) {
       const id = t.id;
-      if (!regular.has(id)) continue;
+      // Split tests also need a project baseline. Their file inputs are
+      // traced separately from each spec in atomizedRuns.
+      const trace = regular.has(id);
       const { target } = plan.tasks.tasks[id].target;
       const config = plan.graph.nodes[name].data.targets[target];
       for (const input of config.inputs ?? []) {
@@ -58,10 +59,10 @@ export function taskIndex(plan, ws, graph, files, changed, regular) {
             .replace('{projectRoot}/', p.root === '.' ? '' : p.root + '/');
           if (changed.has(path) && eligible(path)) {
             link(broad, path, id);
-            link(fine, path, id);
+            if (trace) link(fine, path, id);
           }
         }
-        if (input.dependentTasksOutputFiles) {
+        if (trace && input.dependentTasksOutputFiles) {
           const upstream = new Set([id]);
           for (const task of upstream) {
             for (const entry of plan.tasks.dependencies[task] ?? []) {
@@ -73,17 +74,17 @@ export function taskIndex(plan, ws, graph, files, changed, regular) {
         }
       }
       const reached = new Set();
-      for (const f of owned.get(name) ?? []) {
+      for (const f of (trace ? owned : byProject).get(name) ?? []) {
         if (!t.local(ws.info(f).relative)) continue;
         if (changed.has(f)) {
           link(broad, f, id);
-          link(fine, f, id);
+          if (trace) link(fine, f, id);
         }
-        if (t.group != null) reached.add(f);
+        if (trace && t.group != null) reached.add(f);
       }
       if (t.group == null) continue;
       // Traverse from the task's own inputs. Unresolved project edges stay coarse.
-      const coarse = new Set(implicit.get(name));
+      const coarse = new Set(trace ? implicit.get(name) : []);
       for (const f of reached) {
         for (const dep of imports.get(f) ?? []) reached.add(dep);
         for (const dep of fallback.get(f) ?? []) coarse.add(dep);
@@ -97,9 +98,10 @@ export function taskIndex(plan, ws, graph, files, changed, regular) {
           if (!groups.get(f).has(t.group)) continue;
           link(broad, f, id);
           if (
-            coarse.has(dep) ||
-            reached.has(f) ||
-            (!source.test(f) && !graph.direct.has(f))
+            trace &&
+            (coarse.has(dep) ||
+              reached.has(f) ||
+              (!source.test(f) && !graph.direct.has(f)))
           )
             link(fine, f, id);
         }
@@ -116,7 +118,14 @@ export function taskIndex(plan, ws, graph, files, changed, regular) {
       return tasks;
     }
     const projectBased = collect(broad);
+    const projectShards = new Set();
+    for (const id of projectBased) {
+      if (regular.has(id)) continue;
+      projectShards.add(id);
+      projectBased.delete(id);
+    }
     return {
+      projectShards,
       projectBased,
       fileBased: collect(fine),
       candidates: new Set(projectBased),
