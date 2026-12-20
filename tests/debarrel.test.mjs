@@ -14,7 +14,7 @@ import ts from 'typescript';
 
 const script = join(
   import.meta.dirname,
-  '../plugins/nx/skills/debarrel/scripts/debarrel.mjs'
+  '../plugins/nx-cloud/skills/debarrel/scripts/debarrel.mjs'
 );
 let root;
 const read = (name) => readFileSync(join(root, name), 'utf8');
