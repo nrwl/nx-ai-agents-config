@@ -43,14 +43,16 @@ what's needed.
    that worker. See [atomization.md](references/atomization.md).
 
 2. **Cache eligible split tasks independently.** Check that each child is
-   cacheable. For supported runners, compare the projects each spec
-   exercises with the child's existing inputs, including transitive
-   dependencies. Add a directive such as
-   `// @nx-depends-on: checkout, payments` only when it safely removes
-   unrelated projects. Leave files alone when the same projects would
-   still be included. Verify that a relevant edit invalidates that child
-   and an unrelated feature edit leaves it reusable. Keep broad inputs
-   for whole-app tests or uncertain dependencies and name the exceptions.
+   cacheable. When atomizing E2E, audit every spec. Trace the routes and
+   flows it exercises to the feature and service libraries that implement
+   them. On a supported runner, list those projects in a `// @nx-depends-on:`
+   comment for each scoped spec and exclude the app project from its
+   cache key. Keep the shared server as a continuous dependency with
+   `waitFor: "ready"` and `inputs: false`.
+   Verify that edits to exercised libraries rerun the spec. Unrelated
+   library and app-only edits reuse its cached result when the other inputs
+   are unchanged. Keep broad inputs for whole-app tests or uncertain
+   dependencies and name the exceptions.
    See [cache-misses.md](references/cache-misses.md#narrow-a-split-tasks-hash).
 
 3. **Vary worker counts with the workload.** Set up distribution for
@@ -198,9 +200,10 @@ suspected causes of a miss.
 ## Verify the change
 
 Start with resolved targets and focused input checks before running whole
-suites. For split suites, run a representative child with a new input
-hash and caching enabled. Repeat for a hit, then change one feature and
-confirm its child reruns while an independent sibling hits the cache.
+suites. For scoped E2E, follow the
+[per-spec input and cache checks](references/cache-misses.md#verify-a-split-task).
+For other split suites, confirm a miss and then a hit on a representative
+child with caching enabled.
 
 If Nx requires Cloud to run an aggregate locally, inspect its graph and
 execute the exact child names from it with `nx run-many -t <child1> <child2>`.
