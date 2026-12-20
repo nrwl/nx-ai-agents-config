@@ -83,10 +83,12 @@ Check two things for each child.
    test reports are captured separately for each file. Resolve unexpected
    `cache: false`, output collisions or cache bypasses at their source.
    Preserve intentional exclusions and explain them.
-2. **What invalidates the result?** Use `@nx-depends-on` for project
-   scoping. Read the spec, fixtures, setup and app routes to identify
-   every project the file exercises. Put the directive on its own line
-   before the first code in the file. Use real Nx project names.
+2. **What invalidates the result?** Audit every spec before narrowing an
+   atomized E2E suite. Read the spec, fixtures and setup. Trace each route
+   and flow through the app to the feature and service libraries that
+   implement it, including shared code the spec relies on. Use the Nx
+   project names for those libraries in an `@nx-depends-on` directive on
+   its own line before the first code in the file.
 
 ```ts
 // @nx-depends-on: checkout, payments
@@ -94,37 +96,58 @@ Check two things for each child.
 
 Nx includes the listed projects' transitive dependencies. This example
 fits a checkout test that also exercises payments. A search test in the
-same suite could list just `search`. Avoid copying the same list across
-the suite or naming the entire app to cover unknowns.
+same suite could list just `search`. Keep the app project out of a scoped
+spec's cache key. Derive each list from that spec's audit.
 
 Playwright, Cypress e2e and Jest support the directive from Nx 24, Vitest
 from 24.1. Check the installed plugin. Cypress component tests and Gradle
 don't use this directive. For unsupported runners keep the child's normal
 inputs. Keep whole-app smoke tests and files with uncertain coverage broad.
 
-For Nx-managed servers the directive keeps the scheduling edge while
-excluding server inputs. Account for the shell, shared providers, styles,
-assets, API services, environment and runtime values the test needs.
-Keep required build and setup dependencies on the child so it can run
-alone on a retry. Avoid blanket input overrides and additional directives.
+For Nx-managed servers, verify that the app's serve target is continuous and
+that the child's resolved `dependsOn` entry keeps `waitFor: "ready"` and
+sets `inputs: false`. Playwright and Cypress infer the latter when Nx manages
+the server and the spec has the directive. Preserve inferred `inputs` and
+`dependsOn` with `"..."` in target defaults that extend them. Set
+`inputs: false` on any explicit dependency on that app server for the
+scoped child.
+
+Check whether the test depends on app-owned shell code, route wiring,
+shared providers, styles or assets that the listed libraries do not cover.
+Keep broad inputs when excluding the app would omit required files. If
+the spec needs environment, runtime or external dependency inputs from
+the server, declare them on the child alongside its inferred inputs.
+Keep required build and setup dependencies so the child can run alone on
+a retry.
 
 ### Verify a split task
 
-Check an exercised source file and one from an independent feature.
-Use the exact child name from the resolved project. This example checks
-the checkout spec against both features.
+For each scoped spec, check a source file from every exercised library,
+an unrelated library and the app project. Use the exact child name from
+the resolved project.
 
 ```sh
-nx show target inputs shop-e2e:e2e-ci--src/checkout.spec.ts --check libs/checkout/src/index.ts libs/search/src/index.ts
+nx show target inputs shop-e2e:e2e-ci--src/checkout.spec.ts --check \
+  libs/checkout/src/index.ts libs/payments/src/index.ts \
+  libs/search/src/index.ts apps/shop/src/main.ts
 ```
 
-Expect checkout to be included and search excluded. Nx can exit 1 when
-a file is excluded, so read the per-file output. If both are included,
-check the project graph, directive placement and target defaults that
-replace inferred inputs. If a required input is absent, correct the
-dependency list or restore broad inputs before relying on the cache.
+Expect checkout and payments to be included and search and the app file
+to be excluded. Nx can exit 1 when a file is excluded, so read the
+per-file output. If the app is still included, check transitive project
+dependencies, broad inputs, and every server dependency edge. If a
+required input is absent, correct the dependency list or restore broad
+inputs before relying on the cache.
 
-Without a recording the test project's own files can still invalidate
-siblings. Use a change in an unrelated **feature project** for this check.
-On a real pipeline, confirm which children ran and which were restored.
+Warm the cache by running a representative child directly and repeating
+the run to confirm a hit. With caching enabled, run the same child after
+three independent edits and restore the baseline between checks. An
+unrelated library edit and an app-only edit should each hit the cache.
+An edit to an exercised library should rerun the spec. Run the child
+directly so an `nx affected` skip cannot be mistaken for a cache hit.
+Without an Ultracache recording, edits inside the E2E project can still
+invalidate sibling specs. Use an unrelated feature library for the probe.
+Report explicitly that app-only changes reuse the cached E2E result for
+scoped specs when other inputs are unchanged. On a real pipeline, confirm
+which children ran and which were restored.
 [Skip unaffected split e2e tests](https://nx.dev/docs/kb/skip-unaffected-e2e-tests)

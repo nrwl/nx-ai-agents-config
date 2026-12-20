@@ -55,7 +55,7 @@ with caching and worker sizing for the current task graph.
    machine that runs the tests. Check where browser binaries and system
    dependencies are installed and whether they reach each worker.
 4. [Share local servers through continuous dependencies](#share-a-server-and-preserve-readiness).
-5. Verify per-file caching with
+5. Audit every E2E spec and verify per-file caching with
    [@nx-depends-on](cache-misses.md#narrow-a-split-tasks-hash).
 
 If an eligible suite's runner lacks atomization, explain the gap and
@@ -162,12 +162,13 @@ webServer: {
 Check the resolved graph under the CI environment with
 `nx run shop-e2e:e2e-ci --graph=stdout`. On versions that expose
 `tasks.continuousDependencies`, inspect each `e2e-ci--…` entry. In this
-example they should all point to `shop:serve-static`. The expected
-`dependsOn` entry on each child looks like this when using Nx readiness.
-Keep it if already inferred.
+example they should all point to `shop:serve-static`. For an audited spec
+with `@nx-depends-on`, expect this resolved `dependsOn` entry. Keep it if
+already inferred. Specs that exercise the whole app keep the server's
+inputs.
 
 ```json
-{ "projects": ["shop"], "target": "serve-static", "waitFor": "ready" }
+{ "projects": ["shop"], "target": "serve-static", "waitFor": "ready", "inputs": false }
 ```
 
 Run two different children with fresh input hashes in **one Nx invocation**
