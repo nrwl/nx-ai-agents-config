@@ -168,7 +168,12 @@ already inferred. Specs that exercise the whole app keep the server's
 inputs.
 
 ```json
-{ "projects": ["shop"], "target": "serve-static", "waitFor": "ready", "inputs": false }
+{
+  "projects": ["shop"],
+  "target": "serve-static",
+  "waitFor": "ready",
+  "inputs": false
+}
 ```
 
 Run two different children with fresh input hashes in **one Nx invocation**
