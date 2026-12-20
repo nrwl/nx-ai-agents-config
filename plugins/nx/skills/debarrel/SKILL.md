@@ -35,7 +35,27 @@ import { Button } from '@org/ui/lib/button';
 import type { Size } from '@org/ui/lib/size';
 ```
 
-For source-only libraries, the script checks existing subpaths first. When only a workspace entry alias exists, it can add a scoped TypeScript mapping such as `"@org/ui/*": ["./libs/ui/src/*"]` to the config that defines the original alias. This makes the library's source subpaths available to all consumers of that config. Each new import selects a specific file. The original alias and package manifests stay intact.
+### Non-buildable workspace libraries
+
+The script checks existing subpaths first. A `no verified public subpath` skip can also occur for a source-only package. Check the resolved Nx targets and package configuration to confirm the library has no build step and consumers use its source directly. If unsure, follow the buildable library safeguards below.
+
+When a root-only `exports` map blocks a direct import in a non-buildable workspace library, you may edit the library's `package.json` as part of debarreling without separate approval. Preserve all existing exports and conditions. If the root uses shorthand, put its original value under `"."` unchanged. Add only the explicit subpaths needed by the imports, each pointing to its defining source file. For example, if `@org/ui` already exports `./src/index.ts`, the imports above need two more entries.
+
+```json
+{
+  "exports": {
+    ".": "./src/index.ts",
+    "./lib/button": "./src/lib/button.ts",
+    "./lib/size": "./src/lib/size.ts"
+  }
+}
+```
+
+Edit the manifest directly, then rerun the preview. Verify from the consumer that the root import still works and each new subpath resolves to the defining file. Keep only additions used by successful rewrites. For an assessment, report the proposed exports without editing the manifest.
+
+When only a workspace entry alias exists, the script can add a scoped TypeScript mapping such as `"@org/ui/*": ["./libs/ui/src/*"]` to the config that defines the original alias. This makes the library's source subpaths available to all consumers of that config. Each new import selects a specific file. The original alias stays intact.
+
+Review the proposed `mappings` even for a scoped run. Check that bundlers, test runners and alternate build configs support them. TypeScript paths alone do not change how Node resolves emitted imports. If the script reports that another import would resolve differently, preserve that secondary entry point with an explicit mapping before retrying.
 
 ### Buildable libraries
 
@@ -43,13 +63,11 @@ Keep package imports at the public entry point unless the source resolves to the
 
 Build the library before previewing if its exports point to generated files. Keep root-only packages, output-only manifests and unverified secondary entries intact. Do not generate new public exports to force a rewrite. Verify the consuming application against the compiled library, including its runtime and production build config.
 
-Review the proposed `mappings` even for a scoped run. Check that bundlers, test runners and alternate build configs support them. TypeScript paths alone do not change how Node resolves emitted imports. If the script reports that another import would resolve differently, preserve that secondary entry point with an explicit mapping before retrying. For packages with restricted exports, use a verified public subpath or report the remaining barrel.
-
 ## Apply
 
 For a requested migration, rerun the reviewed command with `--write` in place of `--dry-run`. Keep unrelated edits intact. For an assessment, report the preview alone.
 
-Inspect skipped cases, including namespace imports, comments inside imports and type-only re-exports consumed from JavaScript. The script protects modules referenced by literal mock calls it resolves across the workspace, including Jest, Vitest and Node's `mock.module`. Check for computed mock paths and custom test resolvers. Keep public package imports when their exports do not expose the defining files.
+Inspect skipped cases, including namespace imports, comments inside imports and type-only re-exports consumed from JavaScript. The script protects modules referenced by literal mock calls it resolves across the workspace, including Jest, Vitest and Node's `mock.module`. Check for computed mock paths and custom test resolvers. For packages with restricted exports, keep the original import and report the remaining barrel if a verified public subpath is still unavailable.
 
 Check re-exported siblings for registration, CSS, polyfills and other import-time effects. Use `--assume-side-effect-free` only for a reviewed scope where bypassing these modules preserves behavior.
 
@@ -67,4 +85,4 @@ A blocked removal prevents writes. Inspect the reported references before procee
 
 Review the diff, run the affected Nx lint, typecheck, build and test targets that exist, and repeat the preview without removal flags. Check project dependencies in the Nx graph. For a representative consumer, inspect the bundler's input list or TypeScript's file list with the consumer as the entry point. Confirm that it includes the defining files and their dependencies and excludes unused siblings. A smaller output bundle alone cannot establish which sources the build read.
 
-Report changed imports, source files, new mappings, barrels removed or retained, skipped cases and verification results. Distinguish file counts from measured compute savings.
+Report changed imports, source files, new subpath exports and mappings, barrels removed or retained, skipped cases and verification results. Distinguish file counts from measured compute savings.
