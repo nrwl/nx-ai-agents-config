@@ -3,8 +3,14 @@
 A good starting point is the workflow that checks each pull request into
 the default branch, often also on pushes to it. The user's request and
 the repo tell you how much else to move. [Nx Cloud CI setup](https://nx.dev/docs/getting-started/setup-ci)
-currently requires a github.com repository. Check the workspace connection
-and whether Nx Cloud CI is enabled.
+currently requires a github.com repository. If the repo has no Nx Cloud
+workspace, run `npx nx-cloud onboard --ci-setup write-locally` from the
+checkout to keep setup in this PR.
+
+A push only starts a hosted run when Nx Cloud CI is enabled and the
+Nx Cloud GitHub App connects this workspace to this repository. From the
+checkout, `npx nx-cloud onboard status` says whether a run can start and,
+if not, what's missing and where the user can fix it.
 
 ## What moves together?
 
@@ -61,9 +67,12 @@ If a PR can report the same context on the same SHA, a distinctly named
 push-only pipeline can disambiguate them. Deploy the checked SHA and account
 for any artifacts the old workflow supplied.
 
-A representative hosted run shows which checks Nx Cloud actually ran.
-Compare it with the old workflow for each relevant event, including the
-merge queue if used. Once coverage is confirmed, switch required checks
-to the new status and retire only the external jobs or triggers it replaces.
-Look for duplicate runs and confirm the retained workflows still start.
-If a run or branch rule change is pending, say what remains.
+Replace the GitHub Actions workflows, jobs or triggers the pipeline covers
+in the same PR. Keep release, deploy and other workflows it doesn't cover.
+
+Before merging, require a green hosted run and compare its checks with the
+old workflow for each relevant event, including the merge queue if used.
+In `npx nx-cloud api cipes -f headSha=<sha>`, only hosted runs have
+`links.ciExecution`. GitHub Actions runs reporting to Nx Cloud also appear
+here. Switch required checks to the new status, check for duplicates and
+confirm the retained workflows still start. Flag any pending runs or rule changes.
