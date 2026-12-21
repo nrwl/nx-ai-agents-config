@@ -8,9 +8,9 @@ workspace, run `npx nx-cloud onboard --ci-setup write-locally` from the
 checkout to keep setup in this PR.
 
 A push only starts a hosted run when Nx Cloud CI is enabled and the
-Nx Cloud GitHub App connects this workspace to this repository. The CLI
-can't reliably confirm that connection. The user can check or set it up
-in the workspace's VCS settings.
+Nx Cloud GitHub App connects this workspace to this repository. From the
+checkout, `npx nx-cloud onboard status` says whether a run can start and,
+if not, what's missing and where the user can fix it.
 
 ## What moves together?
 
