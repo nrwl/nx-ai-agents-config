@@ -7,9 +7,10 @@ currently requires a github.com repository. If the repo has no Nx Cloud
 workspace, run `npx nx-cloud onboard --ci-setup write-locally` from the
 checkout to keep setup in this PR.
 
-Before pushing, confirm with the user that Nx Cloud CI is enabled and
-the Nx Cloud GitHub App connects this workspace to this repository. If
-the connection is missing, ask them to set it up first.
+A push only starts a hosted run when Nx Cloud CI is enabled and the
+Nx Cloud GitHub App connects this workspace to this repository. The CLI
+can't reliably confirm that connection. The user can check or set it up
+in the workspace's VCS settings.
 
 ## What moves together?
 
