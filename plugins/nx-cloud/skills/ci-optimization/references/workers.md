@@ -91,9 +91,17 @@ selectors were checked.
 
 ## Size the pool
 
-Set up distribution for eligible jobs even if no suite qualifies for
-splitting. Size small, medium and large pools for the work that remains
-after cache hits.
+### Moving an existing pool
+
+A migration starts with the same number of machines running tasks.
+Nx Cloud CI's main job runs a worker by default. When it can do the same
+work as an external agent, N agents translate to N − 1 extra workers
+in each tier. Review generated counts too. A disabled main-job worker or
+one that can't run those tasks doesn't replace an agent.
+
+A change in capacity needs evidence from comparable runs, such as repeated
+idle time or independent tasks waiting for slots. Without that evidence,
+keep the existing capacity.
 
 ### Establish the VM budget
 
@@ -137,20 +145,18 @@ different resource classes separate.
   “Half the workers stayed idle on small PRs.” Check VM minutes and
   wall time after the change.
 
-Without useful history, count independent tasks in the proposed CI
-graph. Count grouped unit suites by task, even when they contain many
-files. Use that count, required machine types and the budget to propose
-provisional tiers. Start small with the minimum useful capacity, grow
+For a new pool without useful history, count independent tasks in the
+proposed CI graph. Count a grouped unit suite as one task. Use that
+count, required machine types and the budget to propose provisional tiers.
+Start small with the minimum useful capacity, grow
 for a typical change and cap large at the useful parallel work that
 fits the budget.
-For example, with one main job, a six-VM total limit and enough independent
-work, try one, three and five extra workers. Use fewer when the workload
-allows. If the limit leaves no room to vary counts, explain that constraint.
+If the limit leaves no room to vary counts, explain that constraint.
 Revisit after several representative runs.
 
 ### Match the active CI configuration
 
-If an eligible job has no pool, add one using the workflow's CI provider.
+If an eligible job has no pool, add one even when no suite qualifies for splitting.
 On Nx Cloud CI, select a worker template on the job. For external CI,
 start Workers before the distributed commands. Check that the job runs
 cacheable Nx tasks, the workers can install and execute them, and the
@@ -178,8 +184,8 @@ capacity. Pass the file path on the existing command.
 ```yaml
 # .nx/workflows/dynamic-changesets.yaml
 distribute-on:
-  small-changeset: 1 linux-medium-js
-  medium-changeset: 3 linux-medium-js
+  small-changeset: 3 linux-medium-js
+  medium-changeset: 4 linux-medium-js
   large-changeset: 5 linux-medium-js
 ```
 
@@ -187,17 +193,17 @@ distribute-on:
 npx nx-cloud start-ci-run --distribute-on=".nx/workflows/dynamic-changesets.yaml"
 ```
 
-For Nx Cloud CI, the six-VM example above can use this entry in
-`.nx/pipelines/ci.yaml` with `workers: pr` on the job. Keep custom
-launch templates and existing constraints. Adapt counts to the budget
-and evidence for the repository.
+On Nx Cloud CI, the same 3/4/5 task machines are the main job plus
+2/3/4 extra workers. This entry in `.nx/pipelines/ci.yaml` assumes the job
+uses `workers: pr` and the same machine type. Keep custom launch templates
+and existing constraints.
 
 ```yaml
 worker-templates:
   pr:
-    small: 1 linux-medium-js
+    small: 2 linux-medium-js
     medium: 3 linux-medium-js
-    large: 5 linux-medium-js
+    large: 4 linux-medium-js
     stop-after: [test, e2e-ci]
 ```
 

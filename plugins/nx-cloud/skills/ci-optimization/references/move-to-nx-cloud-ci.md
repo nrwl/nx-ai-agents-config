@@ -42,7 +42,7 @@ workflows and artifact consumers depend on this workflow?
 
 ## Translate the checks
 
-Use `.nx/pipelines/ci.yaml` for new pipeline definitions. Nx Cloud CI still
+New pipeline definitions go in `.nx/pipelines/` (usually `ci.yaml`). Nx Cloud CI still
 reads the older `.nx/workflows` folder. Compare any existing definition
 with the actual commands before adding one.
 A starter `lint test build` can miss code generation, database setup,
@@ -53,9 +53,17 @@ Match branch, tag, path and event filters where applicable. Keep every
 existing test in scope.
 
 Both `on` and `jobs` are maps keyed by name. A list under `on` is invalid.
-Here is a PR-only example for a workspace that runs affected tests.
+When PRs and main run the same commands, one file with both triggers
+needs no conditions. When they differ, separate files avoid repeating
+event conditions. A job skipped by `if` still starts a machine, while an
+unmatched file starts none.
+
+For example, this repository tests affected projects on PRs and all
+projects on pushes to main.
 
 ```yaml
+# .nx/pipelines/pr.yaml
+name: PR
 on:
   pull-requests:
     event: PR
@@ -66,7 +74,30 @@ jobs:
       - run: npx nx affected -t test
 ```
 
-Adapt the template and commands to the repository. Before pushing,
+```yaml
+# .nx/pipelines/main.yaml
+name: Main
+on:
+  main-pushes:
+    event: PUSH
+    branches: [main]
+jobs:
+  test:
+    runs-on: linux-medium-js
+    steps:
+      - run: npx nx run-many -t test
+```
+
+PRs report `Nx Cloud: PR` only. Requiring `Nx Cloud: Main` on PRs would
+block them. For a merge queue, include `MERGE_GROUP` in the required
+pipeline. A main-only deploy can use `needs: test` in the main file.
+
+Both files can [import shared templates](https://nx.dev/docs/reference/nx-cloud/ci-config#import-a-section-from-another-file)
+with `launch-templates: .nx/workflows/agents.yaml` and
+`worker-templates: .nx/workflows/workers.yaml`. The latter file holds
+the named entries without a `worker-templates` wrapper.
+
+Adapt triggers, templates and commands to the repository. Before pushing,
 validate the complete file against the [Nx Cloud CI schema](https://cloud.nx.app/nx-cloud/static/schemas/workflow.schema.json).
 Parsing YAML alone won't catch a list where a map is required.
 
@@ -80,7 +111,8 @@ maps common steps. These details are easy to miss.
 - Nx Cloud CI supplies `NX_CLOUD_ACCESS_TOKEN`, `NX_BASE` and `NX_HEAD`.
   `nx affected` needs some checkout history to compute file changes.
 - Existing distribution settings belong under the job's `workers` in place
-  of external start and stop commands. Check launch templates, assignment
+  of external start and stop commands. [Preserve task capacity](workers.md#moving-an-existing-pool)
+  when translating agent counts. Check launch templates, assignment
   rules and whether `stop-after` still covers the last distributed command.
 - If [Self-Healing CI](https://nx.dev/docs/features/ci-features/self-healing-ci)
   was on with external CI, it keeps working without separate setup.
@@ -118,3 +150,4 @@ In `npx nx-cloud api cipes -f headSha=<sha>`, only hosted runs have
 `links.ciExecution`. GitHub Actions runs reporting to Nx Cloud also appear
 here. Switch required checks to the new status, check for duplicates and
 confirm the retained workflows still start. Flag any pending runs or rule changes.
+See [when to stop tuning](change-and-verify.md#when-to-stop-tuning).

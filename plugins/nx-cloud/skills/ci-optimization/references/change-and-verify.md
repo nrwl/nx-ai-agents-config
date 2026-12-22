@@ -71,6 +71,17 @@ A fully cached or empty affected run gives little evidence about scheduling.
 If CI hasn't run yet, label the sizing provisional and list the checks
 that still need a run.
 
+## When to stop tuning
+
+A green pipeline with the original coverage and worker sizes that fit the
+workload and budget is enough for the setup PR. Use cache misses and
+worker timings from normal runs. Never push cache-busting commits just
+to measure a cold run. If the run was fully cached, say what remains
+unknown and suggest what to compare on the next representative run.
+
+Update the PR description with the final result, evidence and any
+follow-up suggestions before handing it back.
+
 ## Report the result
 
 Report what was already working, what changed, how you
