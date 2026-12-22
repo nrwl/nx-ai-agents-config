@@ -15,7 +15,8 @@ if not, what's missing and where the user can fix it.
 
 ## Review a setup PR
 
-On the existing PR branch, use [monitor-ci](../../monitor-ci/SKILL.md) to
+Stay on the existing PR branch. Do not rerun onboarding or open a second
+setup PR. Use [monitor-ci](../../monitor-ci/SKILL.md) to
 diagnose and fix any failed pipeline first. Compare the branch with its
 base to find checks the starter pipeline missed or left running twice.
 Follow the steps below on that branch, starting with the original workflow.
@@ -48,7 +49,26 @@ A starter `lint test build` can miss code generation, database setup,
 type checks or non-Nx scripts. The [configuration reference](https://nx.dev/docs/reference/nx-cloud/ci-config)
 covers hosted `on` and `jobs`, including `PR`, `PUSH`, `MERGE_GROUP` for
 merge queues and [`SCHEDULE`](https://nx.dev/docs/kb/nx-cloud-ci-scheduled-runs).
-Match branch, tag, path and event filters where applicable.
+Match branch, tag, path and event filters where applicable. Keep every
+existing test in scope.
+
+Both `on` and `jobs` are maps keyed by name. A list under `on` is invalid.
+Here is a PR-only example for a workspace that runs affected tests.
+
+```yaml
+on:
+  pull-requests:
+    event: PR
+jobs:
+  test:
+    runs-on: linux-medium-js
+    steps:
+      - run: npx nx affected -t test
+```
+
+Adapt the template and commands to the repository. Before pushing,
+validate the complete file against the [Nx Cloud CI schema](https://cloud.nx.app/nx-cloud/static/schemas/workflow.schema.json).
+Parsing YAML alone won't catch a list where a map is required.
 
 The [GitHub Actions migration guide](https://nx.dev/docs/kb/migrate-from-github-actions)
 maps common steps. These details are easy to miss.

@@ -22,6 +22,7 @@ For a new split, check both the work per file and the number of tasks.
   suite totals, inspect the specs and time representative files locally
   where practical. Separate shared setup from work each file performs.
   Without timing data, require clear evidence of costly work per file.
+  If the cost is uncertain, keep the suite grouped.
 - Compare the number of children with available worker capacity and the
   overhead of launching, scheduling and caching each task. A single file
   offers no parallelism. If only a few files are slow, isolate those when
