@@ -82,9 +82,12 @@ in the same PR. Keep release, deploy and other workflows it doesn't cover.
 
 ## Tune and verify the setup
 
-Apply the [four checks](four-checks.md) in the same change, even without
-CI history. For local setup, open a pull request. For an existing setup PR,
-push to its branch. If you can't push there, ask for write access or
+Work through [the optimization topics](../SKILL.md#what-makes-ci-fast)
+in the same change, even without CI history. [Verify the change](change-and-verify.md#verify-the-change)
+against the original workflow.
+
+For local setup, open a pull request. For an existing setup PR, push to
+its branch. If you can't push there, ask for write access or
 propose the changes from your own branch against the setup branch.
 [Watch the pipeline](../../monitor-ci/SKILL.md) and fix failures.
 Leave merging to the user.

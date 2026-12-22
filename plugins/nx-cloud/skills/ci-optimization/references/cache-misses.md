@@ -75,20 +75,20 @@ declared output, or dropping a volatile input.
 Apply this to [eligible split suites](atomization.md#decide-whether-to-split).
 Keep grouped unit tests on their normal project inputs. A suite can have
 one task per file and still rerun every file on a one-feature change.
-Check two things for each child.
+Inspect each child before changing its inputs.
 
-1. **Can Nx replay the result?** Inspect the resolved child with
-   `nx show project <project> --json`. Keep inferred `cache: true`.
-   Check that CI uses the cache and that outputs such as coverage and
-   test reports are captured separately for each file. Resolve unexpected
-   `cache: false`, output collisions or cache bypasses at their source.
-   Preserve intentional exclusions and explain them.
-2. **What invalidates the result?** Audit every spec before narrowing an
-   atomized E2E suite. Read the spec, fixtures and setup. Trace each route
-   and flow through the app to the feature and service libraries that
-   implement it, including shared code the spec relies on. Use the Nx
-   project names for those libraries in an `@nx-depends-on` directive on
-   its own line before the first code in the file.
+- **Can Nx replay the result?** Inspect the resolved child with
+  `nx show project <project> --json`. Keep inferred `cache: true`.
+  Check that CI uses the cache and that outputs such as coverage and
+  test reports are captured separately for each file. Resolve unexpected
+  `cache: false`, output collisions or cache bypasses at their source.
+  Preserve intentional exclusions and explain them.
+- **What invalidates the result?** Audit every spec before narrowing an
+  atomized E2E suite. Read the spec, fixtures and setup. Trace each route
+  and flow through the app to the feature and service libraries that
+  implement it, including shared code the spec relies on. Use the Nx
+  project names for those libraries in an `@nx-depends-on` directive on
+  its own line before the first code in the file.
 
 ```ts
 // @nx-depends-on: checkout, payments
@@ -103,6 +103,7 @@ Playwright, Cypress e2e and Jest support the directive from Nx 24, Vitest
 from 24.1. Check the installed plugin. Cypress component tests and Gradle
 don't use this directive. For unsupported runners keep the child's normal
 inputs. Keep whole-app smoke tests and files with uncertain coverage broad.
+Name those exceptions and explain why they need broader inputs.
 
 For Nx-managed servers, verify that the app's serve target is continuous and
 that the child's resolved `dependsOn` entry keeps `waitFor: "ready"` and
