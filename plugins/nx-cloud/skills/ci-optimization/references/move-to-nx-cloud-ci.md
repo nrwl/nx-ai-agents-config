@@ -4,9 +4,8 @@ A good starting point is the workflow that checks each pull request into
 the default branch, often also on pushes to it. The user's request and
 the repo tell you how much else to move. [Nx Cloud CI setup](https://nx.dev/docs/getting-started/setup-ci)
 currently requires a github.com repository. If the repo has no Nx Cloud
-workspace, run `npx nx-cloud onboard` from the checkout. Terminal onboarding
-defaults to local setup. `--ci-setup write-locally` also works explicitly
-on clients that offer a choice. If given a resumable onboarding command,
+workspace, run `npx nx-cloud onboard --ci-setup write-locally` from the
+checkout to keep setup in this PR. If given a resumable onboarding command,
 use it as supplied and wait for connection before editing files.
 
 A push only starts a hosted run when Nx Cloud CI is enabled and the
@@ -19,9 +18,9 @@ if not, what's missing and where the user can fix it.
 On the existing PR branch, use [monitor-ci](../../monitor-ci/SKILL.md) to
 diagnose and fix any failed pipeline first. Compare the branch with its
 base to find checks the starter pipeline missed or left running twice.
-Use the same comparison below for a local setup.
+Follow the steps below on that branch, starting with the original workflow.
 
-### What moves together?
+## What moves together?
 
 The primary workflow may call reusable workflows, local actions and
 package scripts. Following those calls reveals the actual checks. It also
@@ -40,7 +39,7 @@ workflows and artifact consumers depend on this workflow?
   manual runs, publishing and maintenance often make sense on their own.
   For a mixed workflow, moving just the checks may be enough.
 
-### Translate the checks
+## Translate the checks
 
 Use `.nx/pipelines/ci.yaml` for new pipeline definitions. Nx Cloud CI still
 reads the older `.nx/workflows` folder. Compare any existing definition
@@ -67,7 +66,7 @@ maps common steps. These details are easy to miss.
   was on with external CI, it keeps working without separate setup.
   Nx Cloud CI handles `nx fix-ci` automatically, so leave that step out.
 
-### Switch over without losing a check
+## Switch over without losing a check
 
 For a GitHub deploy that waited on the old workflow via `workflow_run`,
 one option is to start on the release branch push and wait for the Nx Cloud
