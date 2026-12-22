@@ -4,15 +4,24 @@ A good starting point is the workflow that checks each pull request into
 the default branch, often also on pushes to it. The user's request and
 the repo tell you how much else to move. [Nx Cloud CI setup](https://nx.dev/docs/getting-started/setup-ci)
 currently requires a github.com repository. If the repo has no Nx Cloud
-workspace, run `npx nx-cloud onboard --ci-setup write-locally` from the
-checkout to keep setup in this PR.
+workspace, run `npx nx-cloud onboard` from the checkout. Terminal onboarding
+defaults to local setup. `--ci-setup write-locally` also works explicitly
+on clients that offer a choice. If given a resumable onboarding command,
+use it as supplied and wait for connection before editing files.
 
 A push only starts a hosted run when Nx Cloud CI is enabled and the
 Nx Cloud GitHub App connects this workspace to this repository. From the
 checkout, `npx nx-cloud onboard status` says whether a run can start and,
 if not, what's missing and where the user can fix it.
 
-## What moves together?
+## Review a setup PR
+
+On the existing PR branch, use [monitor-ci](../../monitor-ci/SKILL.md) to
+diagnose and fix any failed pipeline first. Compare the branch with its
+base to find checks the starter pipeline missed or left running twice.
+Use the same comparison below for a local setup.
+
+### What moves together?
 
 The primary workflow may call reusable workflows, local actions and
 package scripts. Following those calls reveals the actual checks. It also
@@ -31,9 +40,11 @@ workflows and artifact consumers depend on this workflow?
   manual runs, publishing and maintenance often make sense on their own.
   For a mixed workflow, moving just the checks may be enough.
 
-## Translate the checks
+### Translate the checks
 
-Compare any existing `.nx/pipelines/ci.yaml` with the actual commands.
+Use `.nx/pipelines/ci.yaml` for new pipeline definitions. Nx Cloud CI still
+reads the older `.nx/workflows` folder. Compare any existing definition
+with the actual commands before adding one.
 A starter `lint test build` can miss code generation, database setup,
 type checks or non-Nx scripts. The [configuration reference](https://nx.dev/docs/reference/nx-cloud/ci-config)
 covers hosted `on` and `jobs`, including `PR`, `PUSH`, `MERGE_GROUP` for
@@ -56,7 +67,7 @@ maps common steps. These details are easy to miss.
   was on with external CI, it keeps working without separate setup.
   Nx Cloud CI handles `nx fix-ci` automatically, so leave that step out.
 
-## Switch over without losing a check
+### Switch over without losing a check
 
 For a GitHub deploy that waited on the old workflow via `workflow_run`,
 one option is to start on the release branch push and wait for the Nx Cloud
@@ -70,8 +81,17 @@ for any artifacts the old workflow supplied.
 Replace the GitHub Actions workflows, jobs or triggers the pipeline covers
 in the same PR. Keep release, deploy and other workflows it doesn't cover.
 
-Before merging, require a green hosted run and compare its checks with the
-old workflow for each relevant event, including the merge queue if used.
+## Tune and verify the setup
+
+Apply the [four checks](four-checks.md) in the same change, even without
+CI history. For local setup, open a pull request. For an existing setup PR,
+push to its branch. If you can't push there, ask for write access or
+propose the changes from your own branch against the setup branch.
+[Watch the pipeline](../../monitor-ci/SKILL.md) and fix failures.
+Leave merging to the user.
+
+Before recommending a merge, require a green hosted run and compare its
+checks with the old workflow for each relevant event, including the merge queue if used.
 In `npx nx-cloud api cipes -f headSha=<sha>`, only hosted runs have
 `links.ciExecution`. GitHub Actions runs reporting to Nx Cloud also appear
 here. Switch required checks to the new status, check for duplicates and
