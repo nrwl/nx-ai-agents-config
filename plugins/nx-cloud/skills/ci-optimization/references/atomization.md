@@ -22,6 +22,7 @@ For a new split, check both the work per file and the number of tasks.
   suite totals, inspect the specs and time representative files locally
   where practical. Separate shared setup from work each file performs.
   Without timing data, require clear evidence of costly work per file.
+  If the cost is uncertain, keep the suite grouped.
 - Compare the number of children with available worker capacity and the
   overhead of launching, scheduling and caching each task. A single file
   offers no parallelism. If only a few files are slow, isolate those when
@@ -34,29 +35,29 @@ with caching and worker sizing for the current task graph.
 
 ## Wire eligible suites into CI
 
-1. Scope the runner's plugin to the selected suites. Avoid enabling
-   atomization across every project that uses the same runner.
-   Preserve existing options. If no plugin is registered, use the matching
-   version's setup and check for conflicts with manual targets.
-2. Compare the children reachable from the aggregate with the runner's
-   test discovery. Inspect the graph with a command such as
-   `nx run shop-e2e:e2e-ci --graph=stdout`. Check fixtures, setup projects,
-   browser selection, retries, coverage thresholds and report merging.
-   Give each file distinct outputs so parallel tasks and cache restores
-   can coexist.
-3. Run the aggregate in the same CI step with equivalent test selection.
-   For example, change `nx affected -t test e2e` to
-   `nx affected -t test e2e-ci` when all selected e2e projects qualify
-   and have the replacement. In a mixed workspace keep the original
-   e2e invocation for unsplit projects only. Check the
-   task graph for duplicate suites or dropped projects and update any
-   target-based worker rules and shutdown conditions.
-   If splitting bypasses a wrapper script, preserve its setup on the
-   machine that runs the tests. Check where browser binaries and system
-   dependencies are installed and whether they reach each worker.
-4. [Share local servers through continuous dependencies](#share-a-server-and-preserve-readiness).
-5. Audit every E2E spec and verify per-file caching with
-   [@nx-depends-on](cache-misses.md#narrow-a-split-tasks-hash).
+- Scope the runner's plugin to the selected suites. Avoid enabling
+  atomization across every project that uses the same runner.
+  Preserve existing options. If no plugin is registered, use the matching
+  version's setup and check for conflicts with manual targets.
+- Compare the children reachable from the aggregate with the runner's
+  test discovery. Inspect the graph with a command such as
+  `nx run shop-e2e:e2e-ci --graph=stdout`. Check fixtures, setup projects,
+  browser selection, retries, coverage thresholds and report merging.
+  Give each file distinct outputs so parallel tasks and cache restores
+  can coexist.
+- Run the aggregate in the same CI step with equivalent test selection.
+  For example, change `nx affected -t test e2e` to
+  `nx affected -t test e2e-ci` when all selected e2e projects qualify
+  and have the replacement. In a mixed workspace keep the original
+  e2e invocation for unsplit projects only. Check the
+  task graph for duplicate suites or dropped projects and update any
+  target-based worker rules and shutdown conditions.
+  If splitting bypasses a wrapper script, preserve its setup on the
+  machine that runs the tests. Check where browser binaries and system
+  dependencies are installed and whether they reach each worker.
+- [Share local servers through continuous dependencies](#share-a-server-and-preserve-readiness).
+- Audit every E2E spec and verify per-file caching with
+  [@nx-depends-on](cache-misses.md#narrow-a-split-tasks-hash).
 
 If an eligible suite's runner lacks atomization, explain the gap and
 consider a fixed number of shards with the runner's own `--shard=i/n`
@@ -97,8 +98,8 @@ summed miss time, per-file startup cost and pipeline wall time after splitting.
 
 ## Share a server and preserve readiness
 
-For each local app or API the suite starts, reuse a single Nx serve
-target across all specs that need it. Mark the long-running **server**
+For both new and existing splits, reuse a single Nx serve
+target per local app or API across all specs that need it. Mark the long-running **server**
 target `continuous: true`. Keep test targets finite. Preserve any builds
 the server consumes. If tests already use a deployed endpoint, keep
 that setup and skip local server startup.
@@ -182,7 +183,7 @@ startup per server, both specs executing and no restart between them.
 Separate workers can each start their own server. If only the graph
 was checked, report runtime reuse as unverified.
 
-Server reuse and concurrent test safety are separate checks. If specs
+Sharing a server does not guarantee safe concurrency. If specs
 can interfere with one another, [preserve concurrency constraints](workers.md#preserve-concurrency-constraints)
 on the per-file tasks. Check that the server and its readiness tasks
 can still run alongside the tests.

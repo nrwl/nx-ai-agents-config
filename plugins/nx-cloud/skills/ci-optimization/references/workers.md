@@ -53,6 +53,10 @@ reset the same database between tests, they may need to run one at a
 time. Add a constraint only for a confirmed conflict. Keep unexplained
 limits in place and ask about their purpose before changing them.
 
+Preserve existing dependencies. Never add `dependsOn` just to prevent
+overlap. Use `scheduling-constraints` with `cannot-run-with` for conflicting
+tasks, including atomized children.
+
 In `.nx/pipelines/ci.yaml`, find the worker template selected by the
 job's `workers` field. Merge the rule into that template and preserve
 its sizes, existing rules and shutdown conditions. For example, suppose
@@ -86,6 +90,10 @@ selectors were checked.
 [Nx Cloud scheduling constraints](https://nx.dev/docs/features/ci-features/distribute-task-execution)
 
 ## Size the pool
+
+Set up distribution for eligible jobs even if no suite qualifies for
+splitting. Size small, medium and large pools for the work that remains
+after cache hits.
 
 ### Establish the VM budget
 
@@ -126,7 +134,7 @@ different resource classes separate.
   many miss the cache.
 - Choose the smallest pool that clears each workload's queue within the
   time goal and VM budget. Explain the counts using observations such as
-  “Two of four workers stayed idle on small PRs.” Check VM minutes and
+  “Half the workers stayed idle on small PRs.” Check VM minutes and
   wall time after the change.
 
 Without useful history, count independent tasks in the proposed CI
