@@ -41,7 +41,7 @@ This will set up the appropriate configuration files for your preferred AI tools
 
 `plugins/` holds two plugins that work across coding agents without a build step. **nx** provides workspace skills and the nx MCP server. **nx-cloud** includes CI monitoring, failure review, cache investigation, the Nx Cloud API and the hosted Nx Cloud MCP server. Install these plugins separately from `nx configure-ai-agents`.
 
-If your workspace uses a single-tenant Nx Cloud instance, [point the Nx Cloud MCP server at your host](#pointing-the-nx-cloud-mcp-server-at-another-host).
+To use another Nx Cloud deployment, [point the MCP server at your host](#pointing-the-nx-cloud-mcp-server-at-another-host).
 
 In Claude Code and Codex, installing `nx-cloud@nx-plugins` alone gives you `nx-cloud:debarrel`, `nx-cloud:ci-optimization`, and `nx-cloud:assess-ultracache-impact`.
 
@@ -93,22 +93,14 @@ args = ["nx-mcp@latest", "--minimal"]
 
 #### Pointing the Nx Cloud MCP server at another host
 
-Set `NX_CLOUD_MCP_URL` in Claude Code or OpenCode to change the default URL, `https://cloud.nx.app/nx-cloud/mcp`. For a single-tenant instance, use `https://<your-company>.nx.app/nx-cloud/mcp`, replacing `<your-company>.nx.app` with your Nx Cloud host.
+To use another Nx Cloud deployment, set `NX_CLOUD_MCP_URL` to its MCP URL, for example `https://<your-company>.nx.app/nx-cloud/mcp`. The default is `https://cloud.nx.app/nx-cloud/mcp`.
 
-If `nxCloudUrl` in `nx.json` points to a host that serves MCP, run `npx nx-cloud agents` from the workspace root to configure Claude Code and Codex automatically. Leave `NX_CLOUD_API` unset so the CLI writes the workspace settings.
+- **Claude Code** reads the variable from `env` in `.claude/settings.json`. Commit the file to share it with your team.
+- **OpenCode** reads the variable from the shell that starts it.
+- **Codex** ignores the variable. Set `url` under `[mcp_servers.nx-cloud]` in `.codex/config.toml` to the full MCP URL.
+- **Cursor** ignores the variable. Edit the URL in `plugins/nx-cloud/mcp.json` in your plugin checkout.
 
-- **Claude Code** reads `NX_CLOUD_MCP_URL` from `env` in `.claude/settings.json` (the team), `.claude/settings.local.json` (just you in this workspace), or `~/.claude/settings.json` (all your projects). You can also export it before starting Claude Code. Adding a second server named `nx-cloud` runs both servers.
-- **OpenCode** reads `NX_CLOUD_MCP_URL` from the environment. Export it in the shell that starts OpenCode.
-- **Codex** doesn't read `NX_CLOUD_MCP_URL`. A server named `nx-cloud` in your configuration replaces the plugin server. For all projects, run `codex mcp add nx-cloud --url https://example.nx.app/nx-cloud/mcp` with your host. For one trusted workspace, add this entry to `.codex/config.toml` and replace the example host.
-
-  ```toml
-  [mcp_servers.nx-cloud]
-  url = "https://example.nx.app/nx-cloud/mcp"
-  ```
-
-- **Cursor** doesn't read `NX_CLOUD_MCP_URL`. Change the URL in `plugins/nx-cloud/mcp.json` in the checkout you load the plugin from.
-
-The server signs you in with OAuth for each host, so authenticate again after switching.
+Sign in again after switching hosts.
 
 ## Features
 
