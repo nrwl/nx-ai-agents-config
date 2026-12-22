@@ -59,11 +59,12 @@ event conditions. A job skipped by `if` still starts a machine, while an
 unmatched file starts none.
 
 For example, this repository tests affected projects on PRs and all
-projects on pushes to main.
+projects on pushes to main. It keeps the PR checks in the existing
+`.nx/pipelines/ci.yaml` from onboarding.
 
 ```yaml
-# .nx/pipelines/pr.yaml
-name: PR
+# .nx/pipelines/ci.yaml
+name: CI
 on:
   pull-requests:
     event: PR
@@ -88,7 +89,7 @@ jobs:
       - run: npx nx run-many -t test
 ```
 
-PRs report `Nx Cloud: PR` only. Requiring `Nx Cloud: Main` on PRs would
+PRs report `Nx Cloud: CI` only. Requiring `Nx Cloud: Main` on PRs would
 block them. For a merge queue, include `MERGE_GROUP` in the required
 pipeline. A main-only deploy can use `needs: test` in the main file.
 
