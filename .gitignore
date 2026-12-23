@@ -42,3 +42,8 @@ Thumbs.db
 .nx/workspace-data
 
 .nx/polygraph/
+
+.nx/migrate-runs
+.claude/worktrees
+.claude/settings.local.json
+.nx/self-healing

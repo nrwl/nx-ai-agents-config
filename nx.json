@@ -14,7 +14,9 @@
     {
       "plugin": "@nx/js/typescript",
       "options": {
-        "typecheck": { "targetName": "typecheck" },
+        "typecheck": {
+          "targetName": "typecheck"
+        },
         "build": {
           "targetName": "build",
           "configName": "tsconfig.lib.json",
@@ -25,5 +27,8 @@
     }
   ],
   "nxCloudId": "6978b4ef1d9bd6b591ea1c80",
-  "nxCloudUrl": "https://snapshot.nx.app"
+  "nxCloudUrl": "https://snapshot.nx.app",
+  "affected": {
+    "legacy": true
+  }
 }
