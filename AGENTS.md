@@ -40,13 +40,15 @@ The Nx Cloud MCP server's URL can be overridden per agent (see the README). Clau
 
 Codex starts plugin MCP servers in the plugin's cache directory, without MCP roots or any hint of the workspace, so the nx MCP server only finds the workspace when the workspace's `.codex/config.toml` declares `[mcp_servers.nx-mcp]`, which overrides the plugin's server of the same name. Keep the server name `nx-mcp`.
 
-## Legacy files for Nx 23 and older
+## Legacy files
 
-Released Nx versions read these from the default branch, so they must keep their paths:
+Nx versions before the one that installs `plugins/` read these from the default branch, so they keep their paths until that Nx release is `latest` on npm (`nx configure-ai-agents` and its status banner always run the `latest` nx):
 
 - `generated/`: `nx configure-ai-agents` copies `generated/.agents`, `.opencode`, `.github`, `.cursor`, `.codex` and `.gemini` into workspaces
 - The root plugin (`.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `skills/`, `agents/`, `.mcp.json`), installed as `nx@nx-claude-plugins` through the root `.claude-plugin/marketplace.json`
 
 They are no longer generated. Leave them alone unless a released Nx version needs a fix, and then edit them in place: the same skill exists in each agent folder of `generated/` and in the root `skills/`, so change every copy. `tests/plugins.test.mjs` fails if a path older Nx reads disappears.
+
+Once that release is `latest`, they go in this order: point the root marketplace's `nx` entry at `plugins/nx`, so workspaces that still enable `nx@nx-claude-plugins` keep working with current skills, then delete the root `skills/`, `agents/` and `generated/`.
 
 The root plugin's version is in `.claude-plugin/plugin.json` and mirrored to `.cursor-plugin/plugin.json`. To release it, run the **Release PR** workflow (`.github/workflows/release-pr.yml`) and pick `patch`, `minor` or `major`; merging the `chore: release X.Y.Z` PR is the release. `node scripts/bump-version.mjs --version X.Y.Z` bumps both manifests by hand.
