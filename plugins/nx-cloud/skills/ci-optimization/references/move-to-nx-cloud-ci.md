@@ -4,8 +4,8 @@ A good starting point is the workflow that checks each pull request into
 the default branch, often also on pushes to it. The user's request and
 the repo tell you how much else to move. [Nx Cloud CI setup](https://nx.dev/docs/getting-started/setup-ci)
 currently requires a github.com repository. If the repo has no Nx Cloud
-workspace, run `npx nx-cloud onboard --ci-setup write-locally` from the
-checkout to keep setup in this PR. If given a resumable onboarding command,
+workspace, run `npx nx-cloud onboard --json` from the checkout. Terminal
+onboarding leaves CI setup to the local agent. If given a resumable command,
 use it as supplied and wait for connection before editing files.
 
 A push only starts a hosted run when Nx Cloud CI is enabled and the
