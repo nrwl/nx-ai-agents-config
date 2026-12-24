@@ -1,12 +1,11 @@
 # Contributing
 
-Skills live in `plugins/nx/skills` and `plugins/nx-cloud/skills`. Edit the `SKILL.md` files directly; there is no build step. See [AGENTS.md](./AGENTS.md) for how the plugins are laid out and which files older Nx versions still read.
+Skills live in `plugins/nx/skills` and `plugins/nx-cloud/skills`. Edit the `SKILL.md` files directly; there is no build step. See [AGENTS.md](./AGENTS.md) for how the plugins are laid out.
 
 Before opening a pull request, run:
 
 ```sh
 npx nx test
-npx nx validate-cursor-plugin
 claude plugin validate plugins
 ```
 

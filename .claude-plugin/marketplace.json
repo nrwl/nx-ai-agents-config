@@ -10,11 +10,8 @@
   "plugins": [
     {
       "name": "nx",
-      "description": "Claude Code plugin for Nx - helps with generators, documentation, and CI monitoring with self-healing integration",
-      "source": {
-        "source": "github",
-        "repo": "nrwl/nx-ai-agents-config"
-      }
+      "description": "Make your coding agent an effective Nx monorepo developer: explore the project graph, run tasks the Nx way, and scaffold with generators that follow workspace conventions.",
+      "source": "./plugins/nx"
     }
   ]
 }

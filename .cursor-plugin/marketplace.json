@@ -5,14 +5,18 @@
     "email": "hello@nrwl.io"
   },
   "metadata": {
-    "description": "Nx AI agents configuration",
-    "version": "0.1.0"
+    "description": "Nx AI agents configuration"
   },
   "plugins": [
     {
       "name": "nx",
-      "source": ".",
-      "description": "Make Cursor an effective monorepo developer. Faster workspace navigation, predictable code scaffolding that follows existing conventions. Ability to manage and monitor your PRs and CI runs until they’re green."
+      "source": "./plugins/nx",
+      "description": "Make your coding agent an effective Nx monorepo developer: explore the project graph, run tasks the Nx way, and scaffold with generators that follow workspace conventions."
+    },
+    {
+      "name": "nx-cloud",
+      "source": "./plugins/nx-cloud",
+      "description": "Work with Nx Cloud from your coding agent: monitor CI and act on self-healing fixes, review CI failures, investigate cache misses, find CI optimizations, and query the Nx Cloud API."
     }
   ]
 }
